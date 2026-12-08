@@ -58,7 +58,7 @@ type SearchControl = {
 
   // Triggers
   search(findPattern: string, options?: object): Promise<void>;
-  projectSearch(findPattern: string, pathsPattern?: string): void;
+  projectSearch(findPattern: string, pathsPattern?: string): Promise<void>;
 };
 ```
 
@@ -91,6 +91,8 @@ module.exports = {
 `resultsMarkerLayerForTextEditor` returns the layer for that editor whether or not a search is running; it is simply empty when there are no matches. The markers are live, so read positions when you need them.
 
 `onDidUpdate` fires when counts or presented markers change, including when results are cleared. Large-buffer searches count all matches asynchronously but keep at most 2,000 viewport markers plus the current match. Marker count is therefore not the total result count. Read `getSearchState()` for the total discovered so far and its `complete` flag; `pending` remains true until counting finishes. `search()` resolves when that query finishes or is superseded; errors are shown by the panel and available in the returned state accessor.
+
+`projectSearch()` clears any folder selected through Search in Folder and uses the manual path filter. Omitting `pathsPattern` retains the current manual filter. Pass `""` to search across all project roots. The promise resolves when the search finishes or is superseded.
 
 Selection-derived field seeds are limited to 65,536 UTF-16 units. Opening Find or Replace skips multiline or oversized editor selections before reading their text and retains the existing field. Explicit selection-seeding commands report oversized input without truncating it, substituting a word, or running the previous query. Automatic word lookup on a row beyond that budget also reports a limit; selecting a shorter exact fragment still works. Searching within a selected range has no corresponding range-size limit. Select All Occurrences follows the same explicit 2,000-selection limit as the find panel and leaves existing selections unchanged when exceeded.
 

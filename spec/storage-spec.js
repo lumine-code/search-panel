@@ -295,7 +295,7 @@ describe("search preference storage", () => {
     });
     try {
       await main.resultsModel.search("needle", "", "replacement");
-      const operation = main.resultsModel.replace("", "replacement", []);
+      const operation = main.resultsModel.replace("replacement", []);
       lumine.project.setPaths([root]);
       report({ replacements: 2 });
       finish();

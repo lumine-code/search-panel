@@ -204,16 +204,53 @@ describe("Search command availability", () => {
   });
 
   it("resolves a captured file context instead of the main editor and respects an explicit empty context", async () => {
+    const root = process.cwd();
+    spyOn(lumine.project, "getPaths").and.returnValue([root]);
     const editor = await lumine.workspace.open();
-    editor.getBuffer().setPath(path.join(process.cwd(), "first", "a.txt"));
+    editor.getBuffer().setPath(path.join(root, "first", "a.txt"));
     const other = lumine.workspace.buildTextEditor();
-    other.getBuffer().setPath(path.join(process.cwd(), "second", "b.txt"));
-    const { directoryPathForEvent } = require("../lib/command-context");
+    other.getBuffer().setPath(path.join(root, "second", "b.txt"));
+    const { directoryScopeForEvent } = require("../lib/command-context");
     const target = document.createElement("button");
-    expect(directoryPathForEvent({ target, context: { fileEditor: other } })).toBe(
-      path.dirname(other.getPath()),
-    );
-    expect(directoryPathForEvent({ target, context: {} })).toBeNull();
-    other.destroy();
+    try {
+      expect(directoryScopeForEvent({ target, context: { fileEditor: other } })).toEqual({
+        kind: "literal-directory",
+        rootPath: root,
+        relativePath: "second",
+      });
+      expect(directoryScopeForEvent({ target, context: {} })).toBeNull();
+    } finally {
+      other.destroy();
+    }
+  });
+
+  it("uses the most specific project root for the clicked tree path", () => {
+    const command = "search-panel:project-show-in-current-directory";
+    const root = path.join(process.cwd(), "project");
+    const nestedRoot = path.join(root, "nested");
+    spyOn(lumine.project, "getPaths").and.returnValue([root, nestedRoot]);
+    const { directoryScopeForEvent } = require("../lib/command-context");
+    const tree = document.createElement("ol");
+    tree.className = "tree-view";
+    tree.innerHTML = '<li class="directory"><div class="list-item"><span></span></div></li>';
+    const header = tree.querySelector(".list-item");
+    const target = header.firstElementChild;
+    lumine.workspace.getElement().append(tree);
+    try {
+      header.dataset.path = path.join(nestedRoot, "![special], {folder}");
+      expect(lumine.commands.canDispatch(target, command)).toBeTrue();
+      expect(directoryScopeForEvent({ target })).toEqual({
+        kind: "literal-directory",
+        rootPath: nestedRoot,
+        relativePath: "![special], {folder}",
+      });
+      header.dataset.path = nestedRoot;
+      expect(directoryScopeForEvent({ target }).relativePath).toBe("");
+      header.dataset.path = `${root}-sibling`;
+      expect(lumine.commands.canDispatch(target, command)).toBeFalse();
+      expect(main.runtime).toBeNull();
+    } finally {
+      tree.remove();
+    }
   });
 });

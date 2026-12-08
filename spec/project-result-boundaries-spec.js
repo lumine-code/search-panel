@@ -89,7 +89,7 @@ describe("Native project result boundaries", () => {
     main.resultsModel.getFindOptions().set({ useRegex: true });
     await main.projectFindView.search();
     expect(main.resultsModel.getMatchCount()).toBe(3);
-    await main.resultsModel.replace("", '#include "$1"', [first, second]);
+    await main.resultsModel.replace('#include "$1"', [first, second]);
     expect(fs.readFileSync(first, "utf8")).toBe(
       '#include "mousepad/private.h"\n#include "mousepad/application.h"\n',
     );

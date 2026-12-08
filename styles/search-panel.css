@@ -142,6 +142,22 @@ lumine-workspace.find-visible {
       width: 100%;
     }
   }
+
+  .paths-container .input-block-item[hidden] {
+    display: none;
+  }
+
+  .directory-scope {
+    align-items: center;
+    gap: var(--ui-spacing);
+    min-width: 0;
+
+    > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: pre;
+    }
+  }
 }
 
 /* Buffer find and replace */

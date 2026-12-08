@@ -387,7 +387,7 @@ describe("search-panel integration", () => {
         expect(model.getPathCount()).toBe(2);
         expect(model.getMatchCount()).toBe(4);
 
-        await model.replace("", "x$1x", model.getPaths());
+        await model.replace("x$1x", model.getPaths());
 
         const summary = model.getResultsSummary();
         expect(summary.replacedPathCount).toBe(2);
@@ -436,7 +436,7 @@ describe("search-panel integration", () => {
           }
         });
 
-        await model.replace("", "x$1x", model.getPaths());
+        await model.replace("x$1x", model.getPaths());
 
         const summary = model.getResultsSummary();
         expect(summary.replacedPathCount).toBe(2);
