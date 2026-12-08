@@ -289,7 +289,7 @@ describe("search preference storage", () => {
     let report;
     let finish;
     const replacement = new Promise((resolve) => (finish = resolve));
-    spyOn(lumine.workspace, "replace").and.callFake((_regex, _text, _paths, callback) => {
+    spyOn(lumine.workspace, "replaceSearchResults").and.callFake((_text, _results, callback) => {
       report = callback;
       return replacement;
     });
