@@ -30,7 +30,7 @@ describe("project find options", () => {
     expect(view.search).toHaveBeenCalledWith({ onlyRunIfActive: true });
   });
 
-  it("uses manual globs for projectSearch even when the path argument is omitted or unchanged", async () => {
+  it("uses the visible path field for projectSearch when the path argument is omitted", async () => {
     jasmine.useRealClock();
     jasmine.attachToDOM(lumine.workspace.getElement());
     const main = (await lumine.packages.activatePackage("search-panel")).mainModule;
@@ -39,28 +39,20 @@ describe("project find options", () => {
       const view = main.projectFindView;
       const control = main.provideSearchControl();
       const draft = "src/**,!src/vendor/**";
-      const scope = {
-        kind: "literal-directory",
-        rootPath: process.cwd(),
-        relativePath: "{folder}",
-      };
       spyOn(view, "showResultPane").and.resolveTo();
       const search = spyOn(view.model, "search").and.resolveTo();
-      view.pathsEditor.setText(draft);
+      view.setDirectories([process.cwd()]);
+      const folder = view.pathsEditor.getText();
 
-      view.setDirectoryScope(scope);
       await control.projectSearch("omitted path");
-      expect(view.directoryScope).toBeNull();
-      expect(search.calls.mostRecent().args.slice(0, 2)).toEqual(["omitted path", draft]);
+      expect(search.calls.mostRecent().args.slice(0, 2)).toEqual(["omitted path", folder]);
 
-      view.setDirectoryScope(scope);
-      await control.projectSearch("same path", draft);
-      expect(view.directoryScope).toBeNull();
-      expect(search.calls.mostRecent().args.slice(0, 2)).toEqual(["same path", draft]);
+      await control.projectSearch("manual path", draft);
+      expect(view.pathsEditor.getText()).toBe(draft);
+      expect(search.calls.mostRecent().args.slice(0, 2)).toEqual(["manual path", draft]);
 
-      view.setDirectoryScope(scope);
       await control.projectSearch("empty path", "");
-      expect(view.directoryScope).toBeNull();
+      expect(view.pathsEditor.getText()).toBe("");
       expect(search.calls.mostRecent().args.slice(0, 2)).toEqual(["empty path", ""]);
     } finally {
       await lumine.packages.deactivatePackage("search-panel");

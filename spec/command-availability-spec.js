@@ -210,15 +210,13 @@ describe("Search command availability", () => {
     editor.getBuffer().setPath(path.join(root, "first", "a.txt"));
     const other = lumine.workspace.buildTextEditor();
     other.getBuffer().setPath(path.join(root, "second", "b.txt"));
-    const { directoryScopeForEvent } = require("../lib/command-context");
+    const { searchDirectoriesForEvent } = require("../lib/command-context");
     const target = document.createElement("button");
     try {
-      expect(directoryScopeForEvent({ target, context: { fileEditor: other } })).toEqual({
-        kind: "literal-directory",
-        rootPath: root,
-        relativePath: "second",
-      });
-      expect(directoryScopeForEvent({ target, context: {} })).toBeNull();
+      expect(searchDirectoriesForEvent({ target, context: { fileEditor: other } })).toEqual([
+        path.join(root, "second"),
+      ]);
+      expect(searchDirectoriesForEvent({ target, context: {} })).toEqual([]);
     } finally {
       other.destroy();
     }
@@ -229,7 +227,8 @@ describe("Search command availability", () => {
     const root = path.join(process.cwd(), "project");
     const nestedRoot = path.join(root, "nested");
     spyOn(lumine.project, "getPaths").and.returnValue([root, nestedRoot]);
-    const { directoryScopeForEvent } = require("../lib/command-context");
+    const { searchDirectoriesForEvent } = require("../lib/command-context");
+    const { formatDirectories, parsePathQuery } = require("../lib/path-query");
     const tree = document.createElement("ol");
     tree.className = "tree-view";
     tree.innerHTML = '<li class="directory"><div class="list-item"><span></span></div></li>';
@@ -239,13 +238,19 @@ describe("Search command availability", () => {
     try {
       header.dataset.path = path.join(nestedRoot, "![special], {folder}");
       expect(lumine.commands.canDispatch(target, command)).toBeTrue();
-      expect(directoryScopeForEvent({ target })).toEqual({
-        kind: "literal-directory",
-        rootPath: nestedRoot,
-        relativePath: "![special], {folder}",
-      });
+      const directories = searchDirectoriesForEvent({ target });
+      expect(directories).toEqual([header.dataset.path]);
+      expect(parsePathQuery(formatDirectories(directories), [root, nestedRoot]).pathScopes).toEqual(
+        [
+          {
+            kind: "literal-directory",
+            rootPath: nestedRoot,
+            relativePath: "![special], {folder}",
+          },
+        ],
+      );
       header.dataset.path = nestedRoot;
-      expect(directoryScopeForEvent({ target }).relativePath).toBe("");
+      expect(searchDirectoriesForEvent({ target })).toEqual([nestedRoot]);
       header.dataset.path = `${root}-sibling`;
       expect(lumine.commands.canDispatch(target, command)).toBeFalse();
       expect(main.runtime).toBeNull();

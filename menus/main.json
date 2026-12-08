@@ -189,7 +189,7 @@
         "type": "separator"
       }
     ],
-    ".tree-view li.directory:not(.tree-view-special-root) > .list-item": [
+    ".tree-view li.directory:not(.tree-view-special-root) > .list-item, .tree-view .multi-select li.file": [
       {
         "type": "separator"
       },

@@ -21,7 +21,13 @@ describe("Search in Folder from the tree context menu", () => {
     expect(await tree.revealPath(directory, { show: true, focus: false })).toBe("revealed");
     const entry = tree.entryForPath(directory);
     expect(entry?.getPath()).toBe(directory);
-    const popup = lumine.contextMenu.showForEvent({ target: entry.directoryName });
+    return openFolderMenu(entry);
+  }
+
+  async function openFolderMenu(entry) {
+    const popup = lumine.contextMenu.showForEvent({
+      target: entry.directoryName ?? entry.fileName,
+    });
     try {
       const item = popup.rootList.items.find(({ template }) => template.command === folderCommand);
       expect(item.template.label).toBe("Search in Folder");
@@ -79,7 +85,22 @@ describe("Search in Folder from the tree context menu", () => {
     }
   });
 
-  it("restores manual inclusions, exclusions and history after clearing the folder", async () => {
+  it("fills the editable field with an escaped path and searches after editing it", async () => {
+    const directory = path.join(roots[1], "has,comma");
+    const view = await searchInFolder(directory);
+    const autofilled = view.pathsEditor.getText();
+    expect(autofilled).toMatch(/\/has\\,comma$/);
+    expect(view.pathsEditor.element.closest("[hidden]")).toBeNull();
+    const edited = autofilled.replace("has\\,comma", "\\{curly\\}");
+    view.pathsEditor.setText(edited);
+    view.findEditor.setText("needle");
+    await search(view);
+
+    expect(view.model.getPaths()).toEqual([path.join(roots[1], "{curly}", "nested", "match.txt")]);
+    expect(main.pathsHistory.items).toEqual([edited]);
+  });
+
+  it("uses the same field for literal folders, manual globs, and their history", async () => {
     const matching = roots.map((root) => write(root, "manual", "nested", "included.js"));
     for (const root of roots) {
       write(root, "manual", "nested", "excluded.js");
@@ -93,19 +114,53 @@ describe("Search in Folder from the tree context menu", () => {
     await search(view);
     expect(view.model.getPaths().sort()).toEqual(matching.sort());
 
-    const draft = "manual/**/included.js";
-    view.pathsEditor.setText(draft);
     const directory = path.join(roots[1], "has,comma");
     await searchInFolder(directory);
+    const folderQuery = view.pathsEditor.getText();
     await search(view);
     expect(view.model.getPaths()).toEqual([path.join(directory, "nested", "match.txt")]);
 
-    view.refs.clearDirectoryScopeButton.click();
-    expect(view.pathsEditor.getText()).toBe(draft);
-    expect(main.pathsHistory.items).toEqual([glob]);
+    expect(main.pathsHistory.items).toEqual([glob, folderQuery]);
+    const draft = "/manual/**/included.js";
+    const filteredFolder = folderQuery + ", " + draft;
+    view.pathsEditor.setText(filteredFolder);
+    await search(view);
+    expect(view.model.getPaths()).toEqual([]);
+
+    view.pathsEditor.setText(draft);
     await search(view);
     expect(view.model.getPaths().sort()).toEqual(matching);
-    expect(main.pathsHistory.items).toEqual([glob, draft]);
+    expect(main.pathsHistory.items).toEqual([glob, folderQuery, filteredFolder, draft]);
+  });
+
+  it("uses the selected directories when the menu is opened on a selected entry", async () => {
+    const first = path.join(roots[0], "with [brackets]");
+    const second = path.join(roots[1], "has,comma");
+    const selectedFile = path.join(roots[1], "sibling.txt");
+    await tree.revealPath(first, { show: true, focus: false });
+    await tree.revealPath(second, { show: true, focus: false });
+    const selectedFileEntry = tree.entryForPath(selectedFile);
+    tree.selectMultipleEntries(tree.entryForPath(first));
+    tree.selectMultipleEntries(selectedFileEntry);
+    tree.showMultiSelectMenuIfNecessary();
+
+    const view = await openFolderMenu(selectedFileEntry);
+    expect(view.pathsEditor.getText()).toContain("with \\[brackets\\]");
+    expect(view.pathsEditor.getText()).toContain("has\\,comma");
+    expect(view.pathsEditor.getText()).not.toContain("sibling.txt");
+    view.findEditor.setText("needle");
+    await search(view);
+    expect(view.model.getPaths().sort()).toEqual([
+      path.join(first, "nested", "match.txt"),
+      path.join(second, "nested", "match.txt"),
+    ]);
+
+    const unselected = path.join(roots[1], "with spaces");
+    const unselectedEntry = tree.entryForPath(unselected);
+    expect(unselectedEntry?.getPath()).toBe(unselected);
+    await openFolderMenu(unselectedEntry);
+    await search(view);
+    expect(view.model.getPaths()).toEqual([path.join(unselected, "nested", "match.txt")]);
   });
 
   it("produces no matches if the chosen folder disappears before searching", async () => {

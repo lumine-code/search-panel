@@ -182,6 +182,11 @@
       "versions": {
         "^2.0.0": "consumeSearchAdapter"
       }
+    },
+    "tree-view.selection": {
+      "versions": {
+        "^1.1.0": "consumeTreeViewSelection"
+      }
     }
   },
   "dependencies": {
