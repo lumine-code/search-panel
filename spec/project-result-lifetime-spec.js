@@ -123,6 +123,34 @@ describe("Project search result publication boundaries", () => {
     expect(scan).toHaveBeenCalledTimes(1);
   });
 
+  it("uses the current row count to append expanded and collapsed file results in stream order", async () => {
+    fs.writeFileSync(b, "Alpha\n");
+    view.findEditor.setText("Alpha");
+    const pane = await view.showResultPane();
+    const results = pane.refs.resultsView;
+    pane.collapseAllResults();
+    const countEarlierRows = spyOn(results, "getRowCountBefore").and.callThrough();
+    const subscription = view.model.onDidAddResult(() => {
+      if (view.model.getPathCount() === 1) results.expandResult();
+    });
+
+    try {
+      await view.confirm();
+
+      const [first, second] = view.model.getPaths();
+      expect([first, second].sort()).toEqual([a, b]);
+      expect(results.rowGroupLengths).toEqual([2, 1]);
+      expect(results.resultRows.map((row) => row.group.result.filePath)).toEqual([
+        first,
+        first,
+        second,
+      ]);
+      expect(countEarlierRows.calls.allArgs()).toEqual([[0]]);
+    } finally {
+      subscription.dispose();
+    }
+  });
+
   it("keeps project-field subscriptions alive after preserving an actual results tab", async () => {
     view.findEditor.setText("Alpha");
     view.pathsEditor.setText("a.txt");
