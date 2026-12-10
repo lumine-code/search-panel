@@ -97,6 +97,32 @@ describe("Project search result publication boundaries", () => {
     await second;
     expect(view.model.getPaths()).toEqual([b]);
   });
+
+  it("reruns the latest confirmation when case sensitivity changes while the results pane opens", async () => {
+    view.findEditor.setText("alpha");
+    view.pathsEditor.setText("a.txt");
+    view.model.getFindOptions().set({ caseSensitive: false });
+    await view.confirm();
+    expect(view.model.getMatchCount()).toBe(1);
+
+    const opening = deferred();
+    pending.push(opening);
+    const show = spyOn(view, "showResultPane").and.returnValue(opening.promise);
+    const scan = spyOn(lumine.workspace, "scan").and.callThrough();
+    view.toggleCaseOption();
+    const confirm = view.confirm();
+    expect(show).toHaveBeenCalledTimes(2);
+    opening.resolve();
+    await confirm;
+
+    expect(view.model.getFindOptions().caseSensitive).toBeTrue();
+    expect(scan).toHaveBeenCalledTimes(1);
+    expect(view.model.getMatchCount()).toBe(0);
+
+    await view.confirm();
+    expect(scan).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps project-field subscriptions alive after preserving an actual results tab", async () => {
     view.findEditor.setText("Alpha");
     view.pathsEditor.setText("a.txt");
