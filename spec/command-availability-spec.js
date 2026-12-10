@@ -213,10 +213,12 @@ describe("Search command availability", () => {
     const { searchDirectoriesForEvent } = require("../lib/command-context");
     const target = document.createElement("button");
     try {
-      expect(searchDirectoriesForEvent({ target, context: { fileEditor: other } })).toEqual([
-        path.join(root, "second"),
-      ]);
+      const event = { target, context: { fileEditor: other } };
+      const selection = { getEntryForTarget: () => null };
+      expect(searchDirectoriesForEvent(event, selection)).toEqual([path.join(root, "second")]);
       expect(searchDirectoriesForEvent({ target, context: {} })).toEqual([]);
+      selection.getEntryForTarget = () => ({ path: null, kind: "synthetic-root" });
+      expect(searchDirectoriesForEvent(event, selection)).toEqual([]);
     } finally {
       other.destroy();
     }
@@ -229,17 +231,22 @@ describe("Search command availability", () => {
     spyOn(lumine.project, "getPaths").and.returnValue([root, nestedRoot]);
     const { searchDirectoriesForEvent } = require("../lib/command-context");
     const { formatDirectories, parsePathQuery } = require("../lib/path-query");
-    const tree = document.createElement("ol");
-    tree.className = "tree-view";
-    tree.innerHTML = '<li class="directory"><div class="list-item"><span></span></div></li>';
-    const header = tree.querySelector(".list-item");
-    const target = header.firstElementChild;
-    lumine.workspace.getElement().append(tree);
+    const target = document.createElement("button");
+    lumine.workspace.getElement().append(target);
+    const entry = { path: path.join(nestedRoot, "![special], {folder}"), kind: "directory" };
+    const selection = {
+      getEntryForTarget: (candidate) => (candidate === target ? entry : null),
+      getSelectionSnapshot: () => ({ entries: [{ path: root, kind: "directory" }] }),
+    };
+    const registration = lumine.packages.serviceHub.provide(
+      "tree-view.selection",
+      "1.0.0",
+      selection,
+    );
     try {
-      header.dataset.path = path.join(nestedRoot, "![special], {folder}");
       expect(lumine.commands.canDispatch(target, command)).toBeTrue();
-      const directories = searchDirectoriesForEvent({ target });
-      expect(directories).toEqual([header.dataset.path]);
+      const directories = searchDirectoriesForEvent({ target }, selection);
+      expect(directories).toEqual([entry.path]);
       expect(parsePathQuery(formatDirectories(directories), [root, nestedRoot]).pathScopes).toEqual(
         [
           {
@@ -249,13 +256,40 @@ describe("Search command availability", () => {
           },
         ],
       );
-      header.dataset.path = nestedRoot;
-      expect(searchDirectoriesForEvent({ target })).toEqual([nestedRoot]);
-      header.dataset.path = `${root}-sibling`;
+      entry.path = nestedRoot;
+      expect(searchDirectoriesForEvent({ target }, selection)).toEqual([nestedRoot]);
+      entry.path = `${root}-sibling`;
       expect(lumine.commands.canDispatch(target, command)).toBeFalse();
       expect(main.runtime).toBeNull();
     } finally {
-      tree.remove();
+      registration.dispose();
+      target.remove();
+    }
+  });
+
+  it("keeps the connected tree provider when an independent registration is withdrawn", () => {
+    const command = "search-panel:project-show-in-current-directory";
+    const root = path.join(process.cwd(), "project");
+    spyOn(lumine.project, "getPaths").and.returnValue([root]);
+    const target = document.createElement("button");
+    lumine.workspace.getElement().append(target);
+    const selection = {
+      getEntryForTarget: (candidate) =>
+        candidate === target ? { path: root, kind: "directory" } : null,
+      getSelectionSnapshot: () => ({ entries: [] }),
+    };
+    const hub = lumine.packages.serviceHub;
+    const first = hub.provide("tree-view.selection", "1.0.0", selection);
+    const second = hub.provide("tree-view.selection", "1.0.0", selection);
+    try {
+      first.dispose();
+      expect(lumine.commands.canDispatch(target, command)).toBeTrue();
+      second.dispose();
+      expect(lumine.commands.canDispatch(target, command)).toBeFalse();
+    } finally {
+      first.dispose();
+      second.dispose();
+      target.remove();
     }
   });
 });

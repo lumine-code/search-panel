@@ -185,7 +185,7 @@
     },
     "tree-view.selection": {
       "versions": {
-        "^1.1.0": "consumeTreeViewSelection"
+        "^1.0.0": "consumeTreeViewSelection"
       }
     }
   },

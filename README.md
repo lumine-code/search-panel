@@ -99,7 +99,7 @@ Both find panels share a `search-panel` root class (`search-panel-editor` and `s
 - `marker.layer`: provided to draw the search results on the editor's overview maps (scrollbar, minimap).
 - `autocomplete.watch-editor`: consumed to enable autocompletion in the find fields.
 - [`search.adapter`](docs/search.adapter.md): consumed to let non-editor pane items be searched through the buffer find panel.
-- `tree-view.selection`: consumed to limit project search to the directories selected in Tree View.
+- `tree-view.selection`: consumed to limit project search to the clicked Tree View directory or selected directories.
 
 ## Contributing
 
