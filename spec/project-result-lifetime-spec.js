@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
+const { TextBuffer } = require("lumine");
 
 describe("Project search result publication boundaries", () => {
   let main, view, directory, originalPaths, a, b, pending, openedEditors;
@@ -223,6 +224,55 @@ describe("Project search result publication boundaries", () => {
     expect(auxiliary.getEditorContainer().getPanes()).toHaveSize(2);
     expect(localEditor.getSelectedText()).toBe("Alpha");
     expect(otherWindowEditor.getSelectedBufferRange().isEqual(remoteSelection)).toBe(true);
+  });
+
+  it("keeps a newer active tab and skips match selection while the result opener resolves", async () => {
+    lumine.config.set("search-panel.projectSearchResultsPaneSplitDirection", "none");
+    const { pane: item, results } = await selectedMatch();
+    const workspace = lumine.workspace;
+    const pane = workspace.paneForItem(item);
+    const alternative = workspace.buildTextEditor();
+    const target = workspace.buildTextEditor({ buffer: await TextBuffer.load(a) });
+    const selecting = spyOn(target, "setSelectedBufferRange").and.callThrough();
+    openedEditors.add(alternative).add(target);
+    pane.addItem(alternative);
+    expect(pane.getActiveItem()).toBe(item);
+    const entered = deferred();
+    const opening = deferred();
+    const registration = workspace.addPathOpener({
+      id: "search-result-delayed-editor",
+      label: "Delayed Text Editor",
+      canOpen: (uri) => uri === a,
+      open: () => {
+        entered.resolve();
+        return opening.promise;
+      },
+    });
+    const open = spyOn(workspace, "open").and.callThrough();
+    const confirmation = results.confirmResult({ pending: true });
+    try {
+      await Promise.race([
+        entered.promise,
+        confirmation.then(() => {
+          throw new Error("Confirming the match did not enter the delayed opener.");
+        }),
+      ]);
+      const { activation } = open.calls.mostRecent().args[1];
+      expect(activation.isCurrent()).toBe(true);
+      pane.activateItem(alternative);
+      expect(activation.isCurrent()).toBe(false);
+      opening.resolve(target);
+      await confirmation;
+
+      expect(workspace.paneForItem(target)).toBeUndefined();
+      expect(pane.getActiveItem()).toBe(alternative);
+      expect(pane.getPendingItem()).toBeNull();
+      expect(selecting).not.toHaveBeenCalled();
+    } finally {
+      opening.resolve(target);
+      await Promise.allSettled([confirmation]);
+      registration.dispose();
+    }
   });
 
   it("cancels a held open when its results pane switches models", async () => {
