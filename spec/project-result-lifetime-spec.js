@@ -40,6 +40,7 @@ describe("Project search result publication boundaries", () => {
       else editor.destroy();
       if (!editor.isDestroyed()) throw Error("Fixture editor must close before removing its files");
     }
+    await lumine.workspace.discardEditorWindows();
     lumine.project.setPaths(originalPaths);
     await lumine.fileWatchClient.settlePendingTeardown();
     const relative = path.relative(fs.realpathSync(os.tmpdir()), fs.realpathSync(directory));
@@ -163,7 +164,93 @@ describe("Project search result publication boundaries", () => {
       expect(unfold).toHaveBeenCalledWith(2);
       expect(editor.getSelectedText()).toBe("Alpha");
     });
+
+    it(`opens a new result in the detached results window through ${method}`, async () => {
+      lumine.config.set("search-panel.projectSearchResultsPaneSplitDirection", "none");
+      const { pane: item, results } = await selectedMatch();
+      const workspace = lumine.workspace;
+      const source = workspace.paneForItem(item);
+      const auxiliary = await workspace.detachPane(source);
+      workspace.getMainWindow().getEditorContainer().getActivePane().activate();
+
+      await results[method]();
+
+      const destination = workspace.paneForURI(a);
+      const editor = destination?.itemForURI(a);
+      if (editor) openedEditors.add(editor);
+      expect(destination?.getContainer().getWindow()).toBe(auxiliary);
+      expect(editor?.getSelectedText()).toBe("Alpha");
+    });
   }
+
+  it("uses the preview sibling in the results window instead of creating another split", async () => {
+    lumine.config.set("search-panel.projectSearchResultsPaneSplitDirection", "none");
+    const { pane: item, results } = await selectedMatch();
+    const workspace = lumine.workspace;
+    const source = workspace.paneForItem(item);
+    const auxiliary = await workspace.detachPane(source);
+    const sibling = source.splitLeft();
+    lumine.config.set("search-panel.projectSearchResultsPaneSplitDirection", "right");
+
+    await results.confirmResult({ pending: true });
+
+    const editor = sibling.itemForURI(a);
+    if (editor) openedEditors.add(editor);
+    expect(auxiliary.getEditorContainer().getPanes().length).toBe(2);
+    expect(editor?.getSelectedText()).toBe("Alpha");
+  });
+
+  it("cancels a held open when its results pane switches models", async () => {
+    const { pane: item, results } = await selectedMatch();
+    const target = await lumine.workspace.open(a);
+    openedEditors.add(target);
+    const gate = deferred();
+    const open = spyOn(lumine.workspace, "open").and.returnValue(gate.promise);
+    const selecting = spyOn(target, "setSelectedBufferRange").and.callThrough();
+    const navigating = results.confirmResult();
+    try {
+      const signal = open.calls.mostRecent()?.args[1]?.signal;
+      expect(signal?.aborted).toBe(false);
+      await item.setModel(main.createResultsModel(main.findOptions));
+      expect(signal?.aborted).toBe(true);
+    } finally {
+      gate.resolve(target);
+      await navigating;
+    }
+
+    expect(selecting).not.toHaveBeenCalled();
+  });
+
+  it("cancels a held open when its results pane leaves the invoking window", async () => {
+    const { pane: item, results } = await selectedMatch();
+    const workspace = lumine.workspace;
+    const source = workspace.paneForItem(item);
+    const target = await workspace.open(a);
+    openedEditors.add(target);
+    const gate = deferred();
+    const realOpen = workspace.open.bind(workspace);
+    const open = spyOn(workspace, "open").and.callFake((uri, options) =>
+      uri === a ? gate.promise : realOpen(uri, options),
+    );
+    const selecting = spyOn(target, "setSelectedBufferRange").and.callThrough();
+    const navigating = results.confirmResult();
+    try {
+      const signal = open.calls.mostRecent()?.args[1]?.signal;
+      expect(signal?.aborted).toBe(false);
+      const auxiliary = await workspace.openEditorWindow({ show: false });
+      await workspace.movePaneItem(item, {
+        targetPane: auxiliary.getEditorContainer().getActivePane(),
+      });
+      expect(workspace.paneForItem(item)).not.toBe(source);
+      expect(signal?.aborted).toBe(true);
+    } finally {
+      gate.resolve(target);
+      await navigating;
+    }
+
+    expect(selecting).not.toHaveBeenCalled();
+  });
+
   it("does not move selection after a retired result's actual open completes", async () => {
     const { pane, results } = await selectedMatch();
     const target = await lumine.workspace.open(a);
