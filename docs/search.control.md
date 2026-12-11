@@ -31,33 +31,37 @@ In your `package.json`:
 type SearchControl = {
   // Results
   resultsMarkerLayerForTextEditor(editor: TextEditor): DisplayMarkerLayer;
-  getSearchState(): {
+  getSearchState(window?: EditorWindow): {
     count: number;
     pending: boolean;
     complete: boolean;
     markerCount: number;
     error: Error | null;
   };
-  onDidUpdate(callback: (markers: DisplayMarker[]) => void): Disposable;
-  onDidChangeCurrentResult(callback: (result: object) => void): Disposable;
+  onDidUpdate(callback: (sourceWindow?: EditorWindow) => void, window?: EditorWindow): Disposable;
+  onDidChangeCurrentResult(
+    callback: (sourceWindow?: EditorWindow) => void,
+    window?: EditorWindow,
+  ): Disposable;
 
   // Options
-  getFindOptions(): FindOptions;
-  onDidChangeFindOptions(callback: () => void): Disposable;
+  getFindOptions(window?: EditorWindow): FindOptions | undefined;
+  onDidChangeFindOptions(callback: () => void, window?: EditorWindow): Disposable;
 
   // Visibility
-  showFind(): void;
-  showReplace(): void;
+  showFind(window?: EditorWindow): void;
+  showReplace(window?: EditorWindow): void;
   showProjectFind(): void;
-  hideFind(): void;
+  hideFind(window?: EditorWindow): void;
   hideProjectFind(): void;
-  isFindVisible(): boolean;
+  isFindVisible(window?: EditorWindow): boolean;
   isProjectFindVisible(): boolean;
-  onDidChangeFindVisibility(callback: (visible: boolean) => void): Disposable;
+  onDidChangeFindVisibility(callback: (sourceWindow?: EditorWindow) => void): Disposable;
+  onDidChangeFindVisibility(callback: (visible: boolean) => void, window: EditorWindow): Disposable;
   onDidChangeProjectFindVisibility(callback: (visible: boolean) => void): Disposable;
 
   // Triggers
-  search(findPattern: string, options?: object): Promise<void>;
+  search(findPattern: string, options?: object, window?: EditorWindow): Promise<void> | void;
   projectSearch(findPattern: string, pathsPattern?: string): Promise<void>;
 };
 ```
@@ -66,8 +70,8 @@ type SearchControl = {
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Results    | `resultsMarkerLayerForTextEditor` gives the live marker layer of the current matches — this is what a scrollbar overview draws.                                     |
 | Options    | `getFindOptions()` returns the live options object, including the pattern, regex and case flags, paths filter, `useCoreIgnoredNames`, and `excludeVcsIgnoredPaths`. |
-| Visibility | Showing one panel hides the other; `showReplace` opens find with the replace field focused.                                                                         |
-| Triggers   | `search` runs a buffer search in the active editor; `projectSearch` sets the pattern and path filter and runs a project search.                                     |
+| Visibility | In the main window, showing one panel hides the other. `showReplace` focuses the replace field.                                                                     |
+| Triggers   | `search` uses the active document target in the chosen window. `projectSearch` sets the pattern and path filter and runs a project search.                          |
 
 ## Minimal example
 
@@ -85,6 +89,10 @@ module.exports = {
 ```
 
 ## Behavior
+
+Pass the originating `EditorWindow` to keep a document search in that window. Its commands, service queries, and panel all use the same search target and options. Calls with no window act on the main window. Hiding a document panel restores focus in its own window. Project search is workspace-wide.
+
+An explicit window scopes result and visibility listeners to that window. With no window argument, `onDidUpdate`, `onDidChangeCurrentResult`, and `onDidChangeFindVisibility` continue reporting events from all windows. Their aggregate callbacks receive the auxiliary window for an auxiliary event and `undefined` for the main window. A scoped visibility callback receives the panel's new visibility.
 
 **Several members create the panels as a side effect.** `showFind`, `showReplace`, `showProjectFind`, `search`, `projectSearch`, `onDidChangeFindVisibility`, and `onDidChangeProjectFindVisibility` all build the views if they do not exist yet. The `hide*` and `is*Visible` members do not, and answer `false` for a panel that has never been created. Subscribing to a visibility event therefore materialises a panel — prefer `isFindVisible()` when you only want to read.
 
