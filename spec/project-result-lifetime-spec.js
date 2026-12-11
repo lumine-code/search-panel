@@ -255,29 +255,60 @@ describe("Project search result publication boundaries", () => {
     expect(editor?.getSelectedText()).toBe("Alpha");
   });
 
-  it("confirms a match in its own window when the same file is open in both windows", async () => {
+  for (const method of ["confirmResult", "openInNewTab"]) {
+    it(`reuses the local match through ${method} when both windows have the file open`, async () => {
+      lumine.config.set("search-panel.projectSearchResultsPaneSplitDirection", "none");
+      const { pane: item, results } = await selectedMatch();
+      const workspace = lumine.workspace;
+      const source = workspace.paneForItem(item);
+      const auxiliary = await workspace.detachPane(source);
+      const mainPane = workspace.getMainWindow().getEditorContainer().getActivePane();
+      const remote = await workspace.open(a, { pane: mainPane, opener: "text-editor" });
+      openedEditors.add(remote);
+      const sibling = source.splitLeft({ activate: false });
+      const local = await workspace.open(a, {
+        pane: sibling,
+        opener: "text-editor",
+        pending: method === "openInNewTab",
+      });
+      openedEditors.add(local);
+      expect(local).not.toBe(remote);
+      const remoteSelection = remote.getSelectedBufferRange();
+      lumine.config.set("search-panel.projectSearchResultsPaneSplitDirection", "right");
+      mainPane.activate();
+
+      if (method === "confirmResult") await results.confirmResult({ pending: true });
+      else await results.openInNewTab();
+
+      expect(auxiliary.getEditorContainer().getActivePane()).toBe(sibling);
+      expect(sibling.getActiveItem()).toBe(local);
+      expect(auxiliary.getEditorContainer().getPanes()).toHaveSize(2);
+      expect(local.getSelectedText()).toBe("Alpha");
+      expect(sibling.getPendingItem()).toBeNull();
+      expect(remote.getSelectedBufferRange().isEqual(remoteSelection)).toBe(true);
+    });
+  }
+
+  it("opens a permanent background tab in its own window when the file is open only elsewhere", async () => {
     lumine.config.set("search-panel.projectSearchResultsPaneSplitDirection", "none");
     const { pane: item, results } = await selectedMatch();
     const workspace = lumine.workspace;
     const source = workspace.paneForItem(item);
-    const auxiliary = await workspace.detachPane(source);
+    await workspace.detachPane(source);
     const mainPane = workspace.getMainWindow().getEditorContainer().getActivePane();
-    const otherWindowEditor = await workspace.open(a, { pane: mainPane, opener: "text-editor" });
-    openedEditors.add(otherWindowEditor);
-    const sibling = source.splitLeft({ activate: false });
-    const localEditor = await workspace.open(a, { pane: sibling, opener: "text-editor" });
-    openedEditors.add(localEditor);
-    expect(localEditor).not.toBe(otherWindowEditor);
-    const remoteSelection = otherWindowEditor.getSelectedBufferRange();
-    lumine.config.set("search-panel.projectSearchResultsPaneSplitDirection", "right");
+    const remote = await workspace.open(a, { pane: mainPane, opener: "text-editor" });
+    openedEditors.add(remote);
+    const remoteSelection = remote.getSelectedBufferRange();
     mainPane.activate();
 
-    await results.confirmResult({ pending: true });
+    await results.openInNewTab();
 
-    expect(sibling.getActiveItem()).toBe(localEditor);
-    expect(auxiliary.getEditorContainer().getPanes()).toHaveSize(2);
-    expect(localEditor.getSelectedText()).toBe("Alpha");
-    expect(otherWindowEditor.getSelectedBufferRange().isEqual(remoteSelection)).toBe(true);
+    const local = source.itemForURI(a);
+    if (local) openedEditors.add(local);
+    expect(local?.getSelectedText()).toBe("Alpha");
+    expect(source.getActiveItem()).toBe(item);
+    expect(source.getPendingItem()).toBeNull();
+    expect(remote.getSelectedBufferRange().isEqual(remoteSelection)).toBe(true);
   });
 
   it("keeps a newer active tab and skips match selection while the result opener resolves", async () => {
