@@ -75,20 +75,73 @@ describe("search-panel select-next commands", () => {
     editor.setText("x".repeat(65537));
     editor.selectAll();
     const selected = editor.getSelectedBufferRange();
-    const getSelectedText = editor.getSelectedText;
-    const read = spyOn(editor, "getSelectedText").and.throwError("Unexpected selection read");
+    const read = spyOn(editor.getBuffer(), "getTextInRange").and.callThrough();
     spyOn(lumine.notifications, "addWarning");
-    try {
-      dispatch("search-panel:select-next");
-      dispatch("search-panel:select-all");
-      expect(read).not.toHaveBeenCalled();
-      expect(editor.getSelectedBufferRange()).toEqual(selected);
-      expect(lumine.notifications.addWarning).toHaveBeenCalled();
-    } finally {
-      // Linux PRIMARY may read this modest selection during deferred editor
-      // cleanup. Only the synchronous occurrence-query path is under test.
-      editor.getSelectedText = getSelectedText;
-    }
+    dispatch("search-panel:select-next");
+    dispatch("search-panel:select-all");
+    dispatch("search-panel:select-skip");
+    expect(read).not.toHaveBeenCalled();
+    expect(editor.getSelectedBufferRange()).toEqual(selected);
+    expect(lumine.notifications.addWarning).toHaveBeenCalledTimes(3);
+  });
+
+  it("reads a selected word once when wrapping, skipping or selecting all", () => {
+    const read = spyOn(editor, "getSelectedText").and.callThrough();
+    editor.setSelectedBufferRange([
+      [2, 0],
+      [2, 3],
+    ]);
+    read.calls.reset();
+    dispatch("search-panel:select-next");
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(editor.getSelectedBufferRange().start.row).toBe(0);
+    read.calls.reset();
+    dispatch("search-panel:select-skip");
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(editor.getSelectedBufferRange().start.row).toBe(1);
+    editor.setCursorBufferPosition([0, 1]);
+    editor.clearSelections();
+    read.calls.reset();
+    dispatch("search-panel:select-all");
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(selectedTexts()).toEqual(["foo", "foo", "foo"]);
+  });
+
+  it("uses the surviving selection for a skip when selected texts differ", () => {
+    editor.setSelectedBufferRanges([
+      [
+        [0, 0],
+        [0, 3],
+      ],
+      [
+        [0, 4],
+        [0, 7],
+      ],
+    ]);
+    dispatch("search-panel:select-skip");
+    expect(selectedTexts()).toEqual(["foo", "foo"]);
+    expect(editor.getSelectedBufferRange().start.row).toBe(1);
+  });
+
+  it("keeps both selections intact when the surviving query exceeds the budget", () => {
+    editor.setText("x".repeat(65537) + "\nfoo");
+    editor.setSelectedBufferRanges([
+      [
+        [0, 0],
+        [0, 65537],
+      ],
+      [
+        [1, 0],
+        [1, 3],
+      ],
+    ]);
+    const ranges = editor.getSelectedBufferRanges();
+    const read = spyOn(editor.getBuffer(), "getTextInRange").and.callThrough();
+    spyOn(lumine.notifications, "addWarning");
+    dispatch("search-panel:select-skip");
+    expect(editor.getSelectedBufferRanges()).toEqual(ranges);
+    expect(lumine.notifications.addWarning).toHaveBeenCalledTimes(1);
+    expect(read).not.toHaveBeenCalled();
   });
 
   it("rejects empty-selection word lookup before scanning a giant row", () => {
