@@ -106,8 +106,7 @@ describe("search-panel integration", () => {
 
     it("reattaches a detached results pane to the shared model and its events", async () => {
       mainModule.createProjectFindView();
-      const { ResultsPaneView } = mainModule.ensureRuntime();
-      const pane = new ResultsPaneView();
+      const pane = mainModule.projectFindView.createResultsPane();
 
       await pane.dontOverrideTab();
       const detachedModel = pane.model;
@@ -376,6 +375,7 @@ describe("search-panel integration", () => {
       try {
         lumine.project.setPaths([projectDirectory]);
         projectEditor = await lumine.workspace.open(openPath);
+        await projectEditor.getBuffer().getFileWatchStartPromise();
         projectEditor.setText(openBufferText);
 
         const model = mainModule.resultsModel;
@@ -390,6 +390,7 @@ describe("search-panel integration", () => {
         await model.replace("x$1x", model.getPaths());
 
         const summary = model.getResultsSummary();
+        expect(summary.replacementErrors).toBeNull();
         expect(summary.replacedPathCount).toBe(2);
         expect(summary.replacementCount).toBe(4);
         expect(summary.matchCount).toBe(0);
@@ -418,6 +419,7 @@ describe("search-panel integration", () => {
       try {
         lumine.project.setPaths([projectDirectory]);
         projectEditor = await lumine.workspace.open(openPath);
+        await projectEditor.getBuffer().getFileWatchStartPromise();
         projectEditor.buffer.insert([0, 0], localText);
         spyOn(projectEditor.buffer, "save").and.callThrough();
 
@@ -439,6 +441,7 @@ describe("search-panel integration", () => {
         await model.replace("x$1x", model.getPaths());
 
         const summary = model.getResultsSummary();
+        expect(summary.replacementErrors).toBeNull();
         expect(summary.replacedPathCount).toBe(2);
         expect(summary.replacementCount).toBe(4);
         expect(summary.matchCount).toBe(0);

@@ -169,6 +169,7 @@ describe("Project replacement confirmation ownership", () => {
       spyOn(lumine.window, "confirm").and.resolveTo(0);
       await view.replaceAll();
 
+      expect(view.model.getResultsSummary().replacementErrors).toBeNull();
       expect(view.model.getResultsSummary().replacementCount).toBe(1);
       expect(fs.readFileSync(a, "utf8")).toBe("\ufeff🦉 first <word>word\r\n");
       expect(editor.getText()).toBe("word only in buffer\r\n\ufeff🦉 first <word>word\r\n");
@@ -224,6 +225,19 @@ describe("Project replacement confirmation ownership", () => {
   });
   it("does not submit a replacement after the actual Package retires", async () => {
     await holdConfirmation(() => lumine.packages.deactivatePackage("search-panel"));
+    expect(fs.readFileSync(a, "utf8")).toBe("Alpha\n");
+  });
+
+  it("does not apply an approval to a reopened tab sharing the same result model", async () => {
+    const original = await view.showResultPane();
+    const replace = spyOn(view.model, "replace").and.callThrough();
+    await holdConfirmation(async () => {
+      await lumine.workspace.paneForItem(original).destroyItem(original, true);
+      const current = await view.showResultPane();
+      expect(current).not.toBe(original);
+      expect(current.model).toBe(original.model);
+    });
+    expect(replace).not.toHaveBeenCalled();
     expect(fs.readFileSync(a, "utf8")).toBe("Alpha\n");
   });
   it("does not show confirmation after its accepted results-pane open completes late", async () => {

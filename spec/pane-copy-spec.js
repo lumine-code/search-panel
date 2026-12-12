@@ -49,8 +49,78 @@ describe("Project search singleton results", () => {
     expect(current.getURI()).toBe(ResultsPane.URI);
     expect(await saved.dontOverrideTab()).toBe(current);
     expect(saved.isDestroyed()).toBe(true);
-    expect(
-      lumine.workspace.getPaneItems().filter((item) => item.getURI?.() === ResultsPane.URI),
-    ).toEqual([current]);
+    expect(lumine.workspace.getPaneItemsForURI(ResultsPane.URI)).toEqual([current]);
+  });
+
+  it("publishes each new URI with the current model and singleton owner already visible", async () => {
+    const workspace = lumine.workspace;
+    const item = await main.projectFindView.showResultPane();
+    const savedModel = item.model;
+    const observed = [];
+    item.onDidChangeURI(({ oldURI, newURI }) => {
+      observed.push([oldURI, newURI]);
+      expect(workspace.getPaneItemForURI(oldURI)).toBeUndefined();
+      expect(workspace.getPaneItemForURI(newURI)).toBe(item);
+      expect(workspace.getPaneItemForSingletonKey(newURI)).toBe(item);
+      expect(main.resultsModel).toBe(main.projectFindView.model);
+      expect(item.model === main.resultsModel).toBe(newURI === ResultsPane.URI);
+    });
+    const scan = spyOn(workspace, "getPaneItems").and.callThrough();
+    await item.dontOverrideTab();
+    const pinnedURI = item.getURI();
+    expect(savedModel.destroyed).toBeFalse();
+    expect(main.resultsModel).not.toBe(savedModel);
+    await item.dontOverrideTab();
+    expect(observed).toEqual([
+      [ResultsPane.URI, pinnedURI],
+      [pinnedURI, ResultsPane.URI],
+    ]);
+    expect(savedModel.destroyed).toBeTrue();
+    expect(scan).not.toHaveBeenCalled();
+  });
+
+  for (const reason of ["veto", "pinning the replacement"]) {
+    it(`keeps saved results after ${reason} during an unpin`, async () => {
+      const workspace = lumine.workspace;
+      const saved = await main.projectFindView.showResultPane();
+      await saved.dontOverrideTab();
+      const savedURI = saved.getURI();
+      const current = await main.projectFindView.showResultPane();
+      const listener = workspace.onWillDestroyPaneItem(async ({ item, prevent }) => {
+        if (item !== saved) return;
+        await Promise.resolve();
+        if (reason === "veto") prevent();
+        else await current.dontOverrideTab();
+      });
+      try {
+        const open = spyOn(workspace, "open").and.callThrough();
+        await saved.dontOverrideTab();
+        expect(open).not.toHaveBeenCalled();
+        expect(workspace.getPaneItemForURI(savedURI)).toBe(saved);
+        expect(saved.model.destroyed).toBeFalse();
+        expect(workspace.getPaneItemForURI(current.getURI())).toBe(current);
+      } finally {
+        listener.dispose();
+      }
+    });
+  }
+
+  it("retires pinned and shared tabs before a new package generation opens the base URI", async () => {
+    const workspace = lumine.workspace;
+    const saved = await main.projectFindView.showResultPane();
+    await saved.dontOverrideTab();
+    const current = await main.projectFindView.showResultPane();
+    const baseURI = ResultsPane.URI;
+    await lumine.packages.unloadPackage("search-panel", { serialize: false });
+    for (const item of [saved, current]) {
+      expect(item.isDestroyed()).toBeTrue();
+      expect(item.model.destroyed).toBeTrue();
+      expect(workspace.getPaneItemForURI(item.getURI())).toBeUndefined();
+    }
+    const active = (await lumine.packages.activatePackage("search-panel")).mainModule;
+    const fresh = await workspace.open(baseURI);
+    expect(fresh.model).toBe(active.projectFindView.model);
+    expect(fresh.model.destroyed).toBeFalse();
+    expect(workspace.getPaneItemForURI(baseURI)).toBe(fresh);
   });
 });
