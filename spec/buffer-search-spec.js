@@ -238,6 +238,124 @@ describe("BufferSearch", () => {
   describe("large-document sessions", () => {
     beforeEach(() => editor.setText("one two\n".repeat(20000)));
 
+    it("keeps overlapping viewport markers and replaces only the rows entering view", async () => {
+      let row = 120;
+      spyOn(editor, "getFirstVisibleScreenRow").and.callFake(() => row);
+      spyOn(editor, "getLastVisibleScreenRow").and.callFake(() => row + 10);
+      await model.search("one");
+      await model.refreshViewport();
+      const previous = model.markers.slice();
+      expect(previous.length).toBeGreaterThan(10);
+      const create = spyOn(model, "createMarker").and.callThrough();
+      markersListener.calls.reset();
+      await model.refreshViewport();
+      expect(create).not.toHaveBeenCalled();
+      expect(markersListener).not.toHaveBeenCalled();
+      row++;
+      await model.refreshViewport();
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(previous[0].isDestroyed()).toBeTrue();
+      expect(model.markers[0]).toBe(previous[1]);
+      expect(markersListener).toHaveBeenCalledTimes(1);
+    });
+
+    it("visits only relevant search scopes and keeps global result ordinals", async () => {
+      const scopes = Array.from({ length: 60 }, (_, i) => [
+        [100 * i, 0],
+        [100 * i, 7],
+      ]);
+      editor.setSelectedBufferRanges(scopes);
+      spyOn(editor, "getFirstVisibleScreenRow").and.returnValue(3200);
+      spyOn(editor, "getLastVisibleScreenRow").and.returnValue(3210);
+      await model.search("one", { inCurrentSelection: true });
+      expect(model.getResultCount()).toBe(60);
+      const tasks = model.sessions.map((session) => spyOn(session, "withSignal").and.callThrough());
+      await model.refreshViewport();
+      expect(tasks.filter((task) => task.calls.any())).toHaveSize(1);
+      expect(model.markers.map((marker) => marker.getBufferRange().start.row)).toEqual([3200]);
+      const seeks = model.sessions.map((session) => spyOn(session, "findNear").and.callThrough());
+      editor.setCursorBufferPosition([3199, 0]);
+      await model.selectMatch("next");
+      expect(model.getCurrentResultIndex()).toBe(32);
+      expect(seeks.filter((seek) => seek.calls.any())).toHaveSize(1);
+      editor.setCursorBufferPosition([3250, 0]);
+      await model.selectMatch("previous");
+      expect(model.getCurrentResultIndex()).toBe(32);
+      expect(seeks.filter((seek) => seek.calls.any())).toHaveSize(1);
+    });
+
+    it("does not start a second scan when the nearest result is below the viewport", async () => {
+      editor.setText("row\n".repeat(40000) + "target");
+      spyOn(editor, "getFirstVisibleScreenRow").and.returnValue(0);
+      spyOn(editor, "getLastVisibleScreenRow").and.returnValue(10);
+      await model.search("targe[t]", { useRegex: true });
+      expect(model.getResultCount()).toBe(1);
+      const task = model.sessions[0].withSignal(new AbortController().signal);
+      spyOn(model.sessions[0], "withSignal").and.returnValue(task);
+      const replay = spyOn(task, "matches").and.callThrough();
+      await model.refreshViewport();
+      expect(model.error).toBeNull();
+      expect(model.markers).toHaveSize(0);
+      expect(replay).not.toHaveBeenCalled();
+    });
+
+    it("keeps the replacement query's offsets when a listener searches during publication", async () => {
+      editor.setSelectedBufferRanges([
+        [
+          [0, 0],
+          [0, 7],
+        ],
+        [
+          [10, 0],
+          [10, 7],
+        ],
+      ]);
+      let replacement;
+      const lease = model.onDidUpdate(() => {
+        lease.dispose();
+        replacement = model.search("two");
+      });
+      await model.search("one", { inCurrentSelection: true });
+      expect(model.searchPromise).toBe(replacement);
+      expect(model.getResultCount()).toBe(2);
+      editor.setCursorBufferPosition([9, 0]);
+      await model.selectMatch("next");
+      expect(editor.getSelectedText()).toBe("two");
+      expect(model.getCurrentResultIndex()).toBe(1);
+    });
+
+    it("ignores a late failure from a superseded viewport without cancelling the query", async () => {
+      spyOn(editor, "getFirstVisibleScreenRow").and.returnValue(0);
+      spyOn(editor, "getLastVisibleScreenRow").and.returnValue(20);
+      await model.search("one");
+      const pending = Promise.withResolvers();
+      const task = spyOn(model.sessions[0], "withSignal").and.returnValue({
+        findNear: () => pending.promise,
+      });
+      const obsolete = model.refreshViewport();
+      expect(task).toHaveBeenCalledTimes(1);
+      task.and.callThrough();
+      await model.refreshViewport();
+      pending.reject(new Error("obsolete viewport"));
+      await obsolete;
+      expect(model.error).toBeNull();
+      expect(model.getResultCount()).toBe(20000);
+      expect(model.searchController.signal.aborted).toBeFalse();
+    });
+
+    it("keeps the query live while the editor is waiting for its first measurement", async () => {
+      const top = spyOn(editor, "getFirstVisibleScreenRow").and.returnValue(NaN);
+      const bottom = spyOn(editor, "getLastVisibleScreenRow").and.returnValue(NaN);
+      await model.search("one");
+      await model.refreshViewport();
+      expect(model.error).toBeNull();
+      expect(model.getResultCount()).toBe(20000);
+      top.and.returnValue(10);
+      bottom.and.returnValue(15);
+      await model.refreshViewport();
+      expect(model.markers.length).toBeGreaterThan(0);
+    });
+
     it("counts every result while bounding markers and navigates beyond the presentation limit", async () => {
       await model.search("one", { caseSensitive: true });
       expect(model.getResultCount()).toBe(20000);
