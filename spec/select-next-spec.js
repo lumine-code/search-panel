@@ -71,6 +71,94 @@ describe("search-panel select-next commands", () => {
     expect(editor.getSelections().length).toBe(1);
   });
 
+  it("undoes the latest live selection after a manual replacement of three occurrences", () => {
+    editor.setCursorBufferPosition([0, 1]);
+    dispatch("search-panel:select-all");
+    const ranges = [0, 1, 2].map((row) => [
+      [row, 4],
+      [row, 7],
+    ]);
+    editor.setSelectedBufferRanges(ranges);
+    dispatch("search-panel:select-undo");
+    expect(editor.getSelectedBufferRanges()).toEqual(ranges.slice(0, 2));
+    expect(selectedTexts()).toEqual(["bar", "baz"]);
+  });
+
+  const columns = (...pairs) =>
+    pairs.map(([start, end]) => [
+      [0, start],
+      [0, end],
+    ]);
+
+  it("restores a partial selection merged by Select Next in its original creation order", () => {
+    editor.setText("foo foo foo foo");
+    editor.setSelectedBufferRanges(columns([12, 14], [0, 3]));
+    const snapshot = spyOn(editor, "getSelectedBufferRanges").and.callThrough();
+    dispatch("search-panel:select-next");
+    dispatch("search-panel:select-next");
+    expect(snapshot).not.toHaveBeenCalled();
+    dispatch("search-panel:select-next");
+    expect(selectedTexts()).toEqual(["foo", "foo", "foo", "foo"]);
+    dispatch("search-panel:select-undo");
+    expect(editor.getSelectedBufferRanges()).toEqual(columns([12, 14], [0, 3], [4, 7], [8, 11]));
+  });
+
+  it("undoes a later addition before restoring the merge with its original directions", () => {
+    editor.setText("foo foo foo foo");
+    const initial = columns([4, 6], [0, 3]);
+    editor.setSelectedBufferRanges(initial);
+    editor.getSelections()[1].setBufferRange(initial[1], { reversed: true });
+    dispatch("search-panel:select-next");
+    dispatch("search-panel:select-next");
+    dispatch("search-panel:select-undo");
+    dispatch("search-panel:select-undo");
+    expect(editor.getSelectedBufferRanges()).toEqual(initial);
+    expect(editor.getSelections().map((selection) => selection.isReversed())).toEqual([
+      false,
+      true,
+    ]);
+  });
+
+  it("does not capture merge history for adjacent nonempty occurrences", () => {
+    editor.setText("foofoofoo");
+    editor.setSelectedBufferRanges(columns([0, 3], [3, 6]));
+    const read = spyOn(editor, "getSelectedBufferRanges").and.callThrough();
+    dispatch("search-panel:select-next");
+    expect(selectedTexts()).toEqual(["foo", "foo", "foo"]);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("skips a merged match without losing the partial selection it extended", () => {
+    editor.setText("foo foo foo");
+    editor.setSelectedBufferRanges(columns([4, 6], [0, 3]));
+    dispatch("search-panel:select-next");
+    dispatch("search-panel:select-skip");
+    expect(editor.getSelectedBufferRanges()).toEqual(columns([4, 6], [0, 3], [8, 11]));
+  });
+
+  it("retires the saved merge when a cursor was added independently", () => {
+    editor.setText("foo foo foo");
+    editor.setSelectedBufferRanges(columns([4, 6], [0, 3]));
+    dispatch("search-panel:select-next");
+    editor.addCursorAtBufferPosition([0, 10]);
+    dispatch("search-panel:select-undo");
+    dispatch("search-panel:select-undo");
+    expect(editor.getSelectedBufferRanges()).toEqual(columns([0, 3]));
+  });
+
+  for (const change of ["text", "selection"]) {
+    it(`ignores the merge after an independent ${change} change`, () => {
+      editor.setText("foo foo foo");
+      editor.setSelectedBufferRanges(columns([4, 6], [0, 3]));
+      dispatch("search-panel:select-next");
+      if (change === "text") editor.getBuffer().append("!");
+      else editor.setSelectedBufferRanges(columns([1, 3], [8, 11]));
+      const current = editor.getSelectedBufferRanges();
+      dispatch("search-panel:select-undo");
+      expect(editor.getSelectedBufferRanges()).toEqual(current.slice(0, -1));
+    });
+  }
+
   it("rejects an oversized occurrence query before reading the selected text", () => {
     editor.setText("x".repeat(65537));
     editor.selectAll();
@@ -155,6 +243,19 @@ describe("search-panel select-next commands", () => {
     expect(word).not.toHaveBeenCalled();
     expect(editor.getSelectedBufferRange().isEmpty()).toBe(true);
     expect(lumine.notifications.addWarning).toHaveBeenCalled();
+  });
+
+  it("checks all cursor positions before expanding words without copying the cursor list", () => {
+    editor.setText("x".repeat(65537) + "\nsmall");
+    editor.setCursorBufferPosition([0, 100]);
+    editor.addCursorAtBufferPosition([1, 1]);
+    const cursors = spyOn(editor, "getCursors").and.callThrough();
+    const expand = spyOn(editor, "selectWordsContainingCursors");
+    spyOn(lumine.notifications, "addWarning");
+    dispatch("search-panel:select-all");
+    expect(expand).not.toHaveBeenCalled();
+    expect(cursors).not.toHaveBeenCalled();
+    expect(lumine.notifications.addWarning).toHaveBeenCalledTimes(1);
   });
 
   it("reports excessive occurrence selections without silently selecting a prefix", () => {

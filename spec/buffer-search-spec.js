@@ -122,6 +122,61 @@ describe("BufferSearch", () => {
   });
 
   describe("the in-current-selection option", () => {
+    it("keeps a restored result selection in its original scope without rebuilding the list", () => {
+      const { EditorSearchTarget } = require("../lib/search-target");
+      const target = new EditorSearchTarget(model);
+      editor.setSelectedBufferRange([
+        [0, 0],
+        [0, 11],
+      ]);
+      model.search("one", { inCurrentSelection: true });
+      target.selectFirstFromCursor();
+      const result = editor.getSelectedBufferRange();
+      editor.setSelectedBufferRange([
+        [0, 0],
+        [0, 7],
+      ]);
+      editor.setSelectedBufferRange(result, { reversed: true });
+      const read = spyOn(editor, "getSelectedBufferRanges").and.callThrough();
+      const matches = spyOn(editor, "hasSelectedBufferRanges").and.callThrough();
+      expect(model.updateSearchScope()).toBeFalse();
+      expect(matches).toHaveBeenCalledOnceWith([result]);
+      expect(read).not.toHaveBeenCalled();
+      expect(model.getSearchRanges()).toEqual([
+        [
+          [0, 0],
+          [0, 11],
+        ],
+      ]);
+      expect(model.getResultCount()).toBe(2);
+    });
+
+    it("marks a changed selection scope once per batch of cursor movements", () => {
+      editor.setSelectedBufferRanges([
+        [
+          [0, 0],
+          [0, 0],
+        ],
+        [
+          [1, 0],
+          [1, 0],
+        ],
+        [
+          [2, 0],
+          [2, 0],
+        ],
+      ]);
+      model.search("one", { inCurrentSelection: true });
+      const check = spyOn(editor, "hasNonEmptySelection").and.callThrough();
+      const read = spyOn(editor, "getSelectedBufferRanges").and.callThrough();
+      editor.selectRight();
+      expect(check).toHaveBeenCalledTimes(1);
+      expect(read).not.toHaveBeenCalled();
+      model.search("one");
+      expect(model.getResultCount()).toBe(0);
+      expect(model.getSearchRanges().length).toBe(3);
+    });
+
     it("only searches within the selected ranges", () => {
       editor.setSelectedBufferRange([
         [0, 0],

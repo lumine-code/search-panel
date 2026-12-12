@@ -52,6 +52,25 @@ describe("buffer result navigation scrolling", () => {
     expect(scrollRequests.map((request) => request.options.mode)).toEqual([[10, 70]]);
   });
 
+  it("keeps unscoped navigation and selection checks free of range snapshots", () => {
+    const read = spyOn(editor, "getSelectedBufferRanges").and.callThrough();
+    target.selectNext();
+    editor.addCursorAtBufferPosition([1, 0]);
+    expect(target.isSelectionEmpty()).toBeFalse();
+    expect(target.hasSelectionMatchingResult()).toBeTrue();
+    expect(read).not.toHaveBeenCalled();
+    expect(model.resultSelections).toBeNull();
+  });
+
+  it("leaves selection state to the adapter for non-editor searches", () => {
+    const target = new AdapterSearchTarget(
+      { isSelectionEmpty: () => false, hasSelectionMatchingResult: () => true },
+      new FindOptions(),
+    );
+    expect(target.isSelectionEmpty()).toBeFalse();
+    expect(target.hasSelectionMatchingResult()).toBeTrue();
+  });
+
   it("preserves navigation modes through a custom adapter and its live-search fallback", () => {
     const adapterTarget = new AdapterSearchTarget(
       {
