@@ -174,6 +174,10 @@ describe("search-panel select-next commands", () => {
   });
 
   it("reads a selected word once when wrapping, skipping or selecting all", () => {
+    // Linux also reads the new selection for PRIMARY. Isolate that observer so
+    // every read counted here belongs to the search command.
+    spyOn(editorElement.getComponent(), "didChangeSelectionRange").and.stub();
+    const options = { singleLine: false, maxLength: 64 * 1024 };
     const read = spyOn(editor, "getSelectedText").and.callThrough();
     editor.setSelectedBufferRange([
       [2, 0],
@@ -181,17 +185,17 @@ describe("search-panel select-next commands", () => {
     ]);
     read.calls.reset();
     dispatch("search-panel:select-next");
-    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledOnceWith(options);
     expect(editor.getSelectedBufferRange().start.row).toBe(0);
     read.calls.reset();
     dispatch("search-panel:select-skip");
-    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledOnceWith(options);
     expect(editor.getSelectedBufferRange().start.row).toBe(1);
     editor.setCursorBufferPosition([0, 1]);
     editor.clearSelections();
     read.calls.reset();
     dispatch("search-panel:select-all");
-    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledOnceWith(options);
     expect(selectedTexts()).toEqual(["foo", "foo", "foo"]);
   });
 
