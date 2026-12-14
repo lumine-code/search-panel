@@ -16,6 +16,8 @@ Fork of [pulsar-edit/pulsar](https://github.com/pulsar-edit/pulsar) (`packages/f
 
 Only In Selection keeps the chosen ranges while navigating, copying results, replacing and undoing edits. Choosing a different nonempty selection updates the scope on the next search. Turning the option off or switching documents releases that scope.
 
+Project search shortens long previews and highlights up to 64 matches per line. Open a result to inspect the full line. Replace All still uses every match in the search results.
+
 ![Find occurrences of a symbol in the current file.](.github/demo.png)
 
 ## Installation

@@ -66,6 +66,38 @@ describe("Native project result boundaries", () => {
     await searchRows(3);
   });
 
+  it("replaces even the matches beyond a dense line's preview", async () => {
+    const file = path.join(directory, "dense.txt");
+    fs.writeFileSync(file, "needle ".repeat(128));
+    main.projectFindView.findEditor.setText("needle");
+    await main.projectFindView.search();
+    const uri = "lumine://search-panel/project-results";
+    const view = lumine.workspace.paneForURI(uri).itemForURI(uri).refs.resultsView;
+    await waitForFrames(() => view.refs.listView.element.querySelector(".match"));
+    expect(view.refs.listView.element.querySelectorAll(".match").length).toBe(64);
+    expect(main.resultsModel.getMatchCount()).toBe(128);
+    await main.resultsModel.replace("changed", [file]);
+    expect(fs.readFileSync(file, "utf8")).toBe("changed ".repeat(128));
+  });
+
+  it("refreshes file and match totals when a finished search gains, updates or loses results", async () => {
+    const view = await searchRows(3);
+    const { model, paneItem } = view;
+    const file = model.getPaths()[0];
+    const original = model.getResult(file);
+    model.setResult(file, { ...original, matches: original.matches.slice(0, 1), matchCount: 1 });
+    await lumine.views.getNextUpdatePromise();
+    expect(paneItem.refs.previewCount.textContent).toBe("1 result found in 1 file");
+    model.removeResult(file);
+    await lumine.views.getNextUpdatePromise();
+    expect(paneItem.refs.previewCount.textContent).toContain("No results found");
+    expect(paneItem.element.classList.contains("no-results")).toBeTrue();
+    model.addResult(file, original);
+    await lumine.views.getNextUpdatePromise();
+    expect(paneItem.refs.previewCount.textContent).toBe("3 results found in 1 file");
+    expect(paneItem.element.classList.contains("no-results")).toBeFalse();
+  });
+
   it("signals a handled result boundary without requiring a scroll or selection change", async () => {
     const view = await searchRows(1);
     await view.selectRow(1);
