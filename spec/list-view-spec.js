@@ -62,6 +62,35 @@ describe("ListView", () => {
     expect(listView.refs.list.style.height).toBe("100px");
   });
 
+  it("keeps overlapping rows and fills a distant wheel destination before paint", async () => {
+    const items = Array.from({ length: 10000 }, (_, i) => ({ row: {}, name: String(i) }));
+    listView = new ListView({
+      items,
+      heightForItem: (_, i) => (i % 2 ? 30 : 20),
+      itemComponent: ItemView,
+      className: "items",
+    });
+    const port = listView.element;
+    port.style.cssText = "height:150px;overflow:auto";
+    jasmine.attachToDOM(port);
+    await etch.update(listView);
+    const render = spyOn(listView, "render").and.callThrough();
+    const first = listView.refs.list.firstElementChild;
+    port.scrollTop = 25;
+    listView.updateViewport();
+    expect(render).not.toHaveBeenCalled();
+    expect(listView.refs.list.firstElementChild).toBe(first);
+    port.scrollTop = 200000;
+    listView.updateViewport();
+    const rows = Array.from(listView.refs.list.children);
+    expect(rows.length).toBeLessThan(30);
+    expect(rows.map((row) => row.textContent)).toContain("8000");
+    port.dispatchEvent(new Event("scroll"));
+    expect(render).toHaveBeenCalledTimes(1);
+    await listView.update({ items: items.slice(0, 10) });
+    expect(listView.refs.list.lastElementChild.textContent).toBe("9");
+  });
+
   it("rebuilds cached offsets when its items change", async () => {
     const heightForItem = jasmine.createSpy("heightForItem").and.callFake((item) => item.height);
     listView = new ListView({
