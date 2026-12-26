@@ -7,11 +7,6 @@ const { TextBuffer } = require("lumine");
 
 describe("Project search result publication boundaries", () => {
   let main, view, directory, originalPaths, a, b, pending, openedEditors;
-  const deferred = () => {
-    let resolve;
-    const promise = new Promise((done) => (resolve = done));
-    return { promise, resolve };
-  };
   beforeEach(async (t) => {
     for (const name of ["openPath", "openExternal", "openApplication", "showItemInFolder"])
       t.mock.method(lumine.shell, name, async () => {});
@@ -65,8 +60,8 @@ describe("Project search result publication boundaries", () => {
     const scan = lumine.workspace.scan.bind(lumine.workspace);
     const calls = [];
     t.mock.method(lumine.workspace, "scan", (regex, options, callback) => {
-      const completed = deferred(),
-        gate = deferred(),
+      const completed = Promise.withResolvers(),
+        gate = Promise.withResolvers(),
         queued = [];
       pending.push(gate);
       const native = scan(
@@ -107,7 +102,7 @@ describe("Project search result publication boundaries", () => {
     await view.confirm();
     assert.equal(view.model.getMatchCount(), 1);
 
-    const opening = deferred();
+    const opening = Promise.withResolvers();
     pending.push(opening);
     const showResultPaneResult = opening.promise;
     const show = t.mock.method(view, "showResultPane", () => showResultPaneResult);
@@ -324,8 +319,8 @@ describe("Project search result publication boundaries", () => {
     openedEditors.add(alternative).add(target);
     pane.addItem(alternative);
     assert.equal(pane.getActiveItem(), item);
-    const entered = deferred();
-    const opening = deferred();
+    const entered = Promise.withResolvers();
+    const opening = Promise.withResolvers();
     const registration = workspace.addPathOpener({
       id: "search-result-delayed-editor",
       label: "Delayed Text Editor",
@@ -366,7 +361,7 @@ describe("Project search result publication boundaries", () => {
     const { pane: item, results } = await selectedMatch();
     const target = await lumine.workspace.open(a);
     openedEditors.add(target);
-    const gate = deferred();
+    const gate = Promise.withResolvers();
     const openResult = gate.promise;
     const open = t.mock.method(lumine.workspace, "open", () => openResult);
     const selecting = t.mock.method(target, "setSelectedBufferRange");
@@ -390,7 +385,7 @@ describe("Project search result publication boundaries", () => {
     const source = workspace.paneForItem(item);
     const target = await workspace.open(a);
     openedEditors.add(target);
-    const gate = deferred();
+    const gate = Promise.withResolvers();
     const realOpen = workspace.open.bind(workspace);
     const open = t.mock.method(workspace, "open", (uri, options) =>
       uri === a ? gate.promise : realOpen(uri, options),
@@ -423,8 +418,8 @@ describe("Project search result publication boundaries", () => {
       [0, 0],
     ]);
     const open = lumine.workspace.open.bind(lumine.workspace);
-    const arrived = deferred(),
-      gate = deferred();
+    const arrived = Promise.withResolvers(),
+      gate = Promise.withResolvers();
     pending.push(gate);
     t.mock.method(lumine.workspace, "open", async (...args) => {
       const item = await open(...args);
