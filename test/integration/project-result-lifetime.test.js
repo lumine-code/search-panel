@@ -284,12 +284,7 @@ describe("Project search result publication boundaries", () => {
 
       assert.equal(auxiliary.getEditorContainer().getActivePane(), sibling);
       assert.equal(sibling.getActiveItem(), local);
-      assert.equal(
-        ((item) => item.size ?? item.length ?? Object.keys(item).length)(
-          auxiliary.getEditorContainer().getPanes(),
-        ),
-        2,
-      );
+      assert.equal(auxiliary.getEditorContainer().getPanes().length, 2);
       assert.equal(local.getSelectedText(), "Alpha");
       assert.equal(sibling.getPendingItem(), null);
       assert.equal(remote.getSelectedBufferRange().isEqual(remoteSelection), true);

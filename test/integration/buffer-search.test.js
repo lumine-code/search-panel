@@ -325,12 +325,7 @@ describe("BufferSearch", () => {
       assert.equal(model.getResultCount(), 60);
       const tasks = model.sessions.map((session) => testContext.mock.method(session, "withSignal"));
       await model.refreshViewport();
-      assert.equal(
-        ((item) => item.size ?? item.length ?? Object.keys(item).length)(
-          tasks.filter((task) => task.mock.callCount() > 0),
-        ),
-        1,
-      );
+      assert.equal(tasks.filter((task) => task.mock.callCount() > 0).length, 1);
       assert.deepEqual(
         model.markers.map((marker) => marker.getBufferRange().start.row),
         [3200],
@@ -339,21 +334,11 @@ describe("BufferSearch", () => {
       editor.setCursorBufferPosition([3199, 0]);
       await model.selectMatch("next");
       assert.equal(model.getCurrentResultIndex(), 32);
-      assert.equal(
-        ((item) => item.size ?? item.length ?? Object.keys(item).length)(
-          seeks.filter((seek) => seek.mock.callCount() > 0),
-        ),
-        1,
-      );
+      assert.equal(seeks.filter((seek) => seek.mock.callCount() > 0).length, 1);
       editor.setCursorBufferPosition([3250, 0]);
       await model.selectMatch("previous");
       assert.equal(model.getCurrentResultIndex(), 32);
-      assert.equal(
-        ((item) => item.size ?? item.length ?? Object.keys(item).length)(
-          seeks.filter((seek) => seek.mock.callCount() > 0),
-        ),
-        1,
-      );
+      assert.equal(seeks.filter((seek) => seek.mock.callCount() > 0).length, 1);
     });
 
     it("does not start a second scan when the nearest result is below the viewport", async (testContext) => {
@@ -367,10 +352,7 @@ describe("BufferSearch", () => {
       const replay = testContext.mock.method(task, "matches");
       await model.refreshViewport();
       assert.equal(model.error, null);
-      assert.equal(
-        ((item) => item.size ?? item.length ?? Object.keys(item).length)(model.markers),
-        0,
-      );
+      assert.equal(model.markers.length, 0);
       assert.equal(replay.mock.callCount(), 0);
     });
 
