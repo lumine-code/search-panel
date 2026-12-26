@@ -1,15 +1,27 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("Owned find input teardown", () => {
   let main, inputs;
 
-  beforeEach(async () => {
+  beforeEach(async (t) => {
     for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"])
-      spyOn(lumine.shell, method).and.returnValue(Promise.resolve());
-    spyOn(lumine.application, "openWindow").and.returnValue(Promise.resolve());
+      t.mock.method(
+        lumine.shell,
+        method,
+        ((value) => () => {
+          return value;
+        })(Promise.resolve()),
+      );
+    const openWindowResult = Promise.resolve();
+    t.mock.method(lumine.application, "openWindow", () => openWindowResult);
     await lumine.packages.activatePackage("language-regex");
     main = (await lumine.packages.activatePackage("search-panel")).mainModule;
     main.createFindView();
     inputs = [main.findView.findEditor, main.findView.replaceEditor];
-    expect(inputs.every((editor) => !editor.isDestroyed())).toBe(true);
+    assert.equal(
+      inputs.every((editor) => !editor.isDestroyed()),
+      true,
+    );
   });
 
   afterEach(async () => {
@@ -23,7 +35,10 @@ describe("Owned find input teardown", () => {
 
   it("destroys the real find and replace editor models during package deactivation", async () => {
     await lumine.packages.deactivatePackage("search-panel");
-    expect(inputs.map((editor) => editor.isDestroyed())).toEqual([true, true]);
+    assert.deepEqual(
+      inputs.map((editor) => editor.isDestroyed()),
+      [true, true],
+    );
   });
 
   it("retires old find input models before constructing the next package generation", async () => {
@@ -33,7 +48,13 @@ describe("Owned find input teardown", () => {
     main = (await lumine.packages.activatePackage("search-panel")).mainModule;
     main.createFindView();
     inputs = [...oldInputs, main.findView.findEditor, main.findView.replaceEditor];
-    expect(oldInputs.map((editor) => editor.isDestroyed())).toEqual([true, true]);
-    expect(inputs.slice(2).map((editor) => editor.isDestroyed())).toEqual([false, false]);
+    assert.deepEqual(
+      oldInputs.map((editor) => editor.isDestroyed()),
+      [true, true],
+    );
+    assert.deepEqual(
+      inputs.slice(2).map((editor) => editor.isDestroyed()),
+      [false, false],
+    );
   });
 });

@@ -1,29 +1,31 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("Project search singleton results", () => {
   let main, ResultsPane;
   beforeEach(async () => {
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     main = (await lumine.packages.activatePackage("search-panel")).mainModule;
     main.ensureRuntime();
     main.createProjectFindView();
-    ResultsPane = require("../lib/results-pane");
+    ResultsPane = require("../../lib/results-pane");
     main.findOptions.set({ findPattern: "needle" });
   });
   afterEach(async () => {
     await lumine.packages.deactivatePackage("search-panel");
   });
 
-  it("silently skips copying its current result set without changing preview or panes", async () => {
+  it("silently skips copying its current result set without changing preview or panes", async (t) => {
     const source = await main.projectFindView.showResultPane();
     const pane = lumine.workspace.paneForItem(source);
     pane.setPendingItem(source);
     const panes = lumine.workspace.getPanes();
-    const warnings = spyOn(lumine.notifications, "addWarning");
-    const errors = spyOn(lumine.notifications, "addError");
-    expect(await lumine.workspace.copyPaneItem(source, { splitDirection: "right" })).toBeNull();
-    expect(lumine.workspace.getPanes()).toEqual(panes);
-    expect(pane.getPendingItem()).toBe(source);
-    expect(warnings).not.toHaveBeenCalled();
-    expect(errors).not.toHaveBeenCalled();
+    const warnings = t.mock.method(lumine.notifications, "addWarning", () => {});
+    const errors = t.mock.method(lumine.notifications, "addError", () => {});
+    assert.equal(await lumine.workspace.copyPaneItem(source, { splitDirection: "right" }), null);
+    assert.deepEqual(lumine.workspace.getPanes(), panes);
+    assert.equal(pane.getPendingItem(), source);
+    assert.equal(warnings.mock.callCount(), 0);
+    assert.equal(errors.mock.callCount(), 0);
   });
 
   it("keeps saved result sets unique even when their find patterns match", async () => {
@@ -34,53 +36,53 @@ describe("Project search singleton results", () => {
     const second = await main.projectFindView.showResultPane();
     second.model.lastFindPattern = "needle";
     await second.dontOverrideTab();
-    expect(first.getSingletonKey()).not.toBe(second.getSingletonKey());
-    expect(first.model).toBe(firstModel);
-    expect(second.model).not.toBe(firstModel);
-    expect(lumine.workspace.getPaneItems()).toContain(first);
-    expect(lumine.workspace.getPaneItems()).toContain(second);
-    expect(firstModel.destroyed).toBe(false);
+    assert.notEqual(first.getSingletonKey(), second.getSingletonKey());
+    assert.equal(first.model, firstModel);
+    assert.notEqual(second.model, firstModel);
+    assert.ok(lumine.workspace.getPaneItems().includes(first));
+    assert.ok(lumine.workspace.getPaneItems().includes(second));
+    assert.equal(firstModel.destroyed, false);
   });
 
   it("unpins into the already existing current results without duplicating that resource", async () => {
     const saved = await main.projectFindView.showResultPane();
     await saved.dontOverrideTab();
     const current = await main.projectFindView.showResultPane();
-    expect(current.getURI()).toBe(ResultsPane.URI);
-    expect(await saved.dontOverrideTab()).toBe(current);
-    expect(saved.isDestroyed()).toBe(true);
-    expect(lumine.workspace.getPaneItemsForURI(ResultsPane.URI)).toEqual([current]);
+    assert.equal(current.getURI(), ResultsPane.URI);
+    assert.equal(await saved.dontOverrideTab(), current);
+    assert.equal(saved.isDestroyed(), true);
+    assert.deepEqual(lumine.workspace.getPaneItemsForURI(ResultsPane.URI), [current]);
   });
 
-  it("publishes each new URI with the current model and singleton owner already visible", async () => {
+  it("publishes each new URI with the current model and singleton owner already visible", async (t) => {
     const workspace = lumine.workspace;
     const item = await main.projectFindView.showResultPane();
     const savedModel = item.model;
     const observed = [];
     item.onDidChangeURI(({ oldURI, newURI }) => {
       observed.push([oldURI, newURI]);
-      expect(workspace.getPaneItemForURI(oldURI)).toBeUndefined();
-      expect(workspace.getPaneItemForURI(newURI)).toBe(item);
-      expect(workspace.getPaneItemForSingletonKey(newURI)).toBe(item);
-      expect(main.resultsModel).toBe(main.projectFindView.model);
-      expect(item.model === main.resultsModel).toBe(newURI === ResultsPane.URI);
+      assert.equal(workspace.getPaneItemForURI(oldURI), undefined);
+      assert.equal(workspace.getPaneItemForURI(newURI), item);
+      assert.equal(workspace.getPaneItemForSingletonKey(newURI), item);
+      assert.equal(main.resultsModel, main.projectFindView.model);
+      assert.equal(item.model === main.resultsModel, newURI === ResultsPane.URI);
     });
-    const scan = spyOn(workspace, "getPaneItems").and.callThrough();
+    const scan = t.mock.method(workspace, "getPaneItems");
     await item.dontOverrideTab();
     const pinnedURI = item.getURI();
-    expect(savedModel.destroyed).toBeFalse();
-    expect(main.resultsModel).not.toBe(savedModel);
+    assert.equal(savedModel.destroyed, false);
+    assert.notEqual(main.resultsModel, savedModel);
     await item.dontOverrideTab();
-    expect(observed).toEqual([
+    assert.deepEqual(observed, [
       [ResultsPane.URI, pinnedURI],
       [pinnedURI, ResultsPane.URI],
     ]);
-    expect(savedModel.destroyed).toBeTrue();
-    expect(scan).not.toHaveBeenCalled();
+    assert.equal(savedModel.destroyed, true);
+    assert.equal(scan.mock.callCount(), 0);
   });
 
   for (const reason of ["veto", "pinning the replacement"]) {
-    it(`keeps saved results after ${reason} during an unpin`, async () => {
+    it(`keeps saved results after ${reason} during an unpin`, async (t) => {
       const workspace = lumine.workspace;
       const saved = await main.projectFindView.showResultPane();
       await saved.dontOverrideTab();
@@ -93,12 +95,12 @@ describe("Project search singleton results", () => {
         else await current.dontOverrideTab();
       });
       try {
-        const open = spyOn(workspace, "open").and.callThrough();
+        const open = t.mock.method(workspace, "open");
         await saved.dontOverrideTab();
-        expect(open).not.toHaveBeenCalled();
-        expect(workspace.getPaneItemForURI(savedURI)).toBe(saved);
-        expect(saved.model.destroyed).toBeFalse();
-        expect(workspace.getPaneItemForURI(current.getURI())).toBe(current);
+        assert.equal(open.mock.callCount(), 0);
+        assert.equal(workspace.getPaneItemForURI(savedURI), saved);
+        assert.equal(saved.model.destroyed, false);
+        assert.equal(workspace.getPaneItemForURI(current.getURI()), current);
       } finally {
         listener.dispose();
       }
@@ -113,14 +115,14 @@ describe("Project search singleton results", () => {
     const baseURI = ResultsPane.URI;
     await lumine.packages.unloadPackage("search-panel", { serialize: false });
     for (const item of [saved, current]) {
-      expect(item.isDestroyed()).toBeTrue();
-      expect(item.model.destroyed).toBeTrue();
-      expect(workspace.getPaneItemForURI(item.getURI())).toBeUndefined();
+      assert.equal(item.isDestroyed(), true);
+      assert.equal(item.model.destroyed, true);
+      assert.equal(workspace.getPaneItemForURI(item.getURI()), undefined);
     }
     const active = (await lumine.packages.activatePackage("search-panel")).mainModule;
     const fresh = await workspace.open(baseURI);
-    expect(fresh.model).toBe(active.projectFindView.model);
-    expect(fresh.model.destroyed).toBeFalse();
-    expect(workspace.getPaneItemForURI(baseURI)).toBe(fresh);
+    assert.equal(fresh.model, active.projectFindView.model);
+    assert.equal(fresh.model.destroyed, false);
+    assert.equal(workspace.getPaneItemForURI(baseURI), fresh);
   });
 });

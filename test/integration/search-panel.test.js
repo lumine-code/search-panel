@@ -1,8 +1,10 @@
+const { describe, beforeEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const etch = require("@lumine-code/etch");
-const ResultsModel = require("../lib/results-model");
+const ResultsModel = require("../../lib/results-model");
 const { Result } = ResultsModel;
 
 describe("search-panel integration", () => {
@@ -21,35 +23,35 @@ describe("search-panel integration", () => {
     const activationPromise = lumine.packages.activatePackage("search-panel");
     lumine.commands.dispatch(workspaceElement, "search-panel:show");
     const pkg = await activationPromise;
-    expect(fs.realpathSync(pkg.path)).toBe(fs.realpathSync(path.resolve(__dirname, "..")));
+    assert.equal(fs.realpathSync(pkg.path), fs.realpathSync(path.resolve(__dirname, "../..")));
     mainModule = pkg.mainModule;
   });
 
-  jasmine.itWithDocumentFocus(
-    "keeps live query updates nearest and explicit result jumps in the zone",
-    () => {
-      jasmine.attachToDOM(workspaceElement);
-      lumine.config.set("search-panel.scrollToResultOnLiveSearch", false);
-      mainModule.findView.findEditor.setText("two");
-      mainModule.findView.search();
-      mainModule.findView.findEditor.getElement().focus();
-      lumine.config.set("editor.scrollZone", [25]);
-      const scrollRequests = [];
-      const subscription = editor.onDidRequestAutoscroll((request) => scrollRequests.push(request));
-      lumine.config.set("search-panel.scrollToResultOnLiveSearch", true);
+  it("keeps live query updates nearest and explicit result jumps in the zone", () => {
+    globalThis.attachToDOM(workspaceElement);
+    lumine.config.set("search-panel.scrollToResultOnLiveSearch", false);
+    mainModule.findView.findEditor.setText("two");
+    mainModule.findView.search();
+    mainModule.findView.findEditor.getElement().focus();
+    lumine.config.set("editor.scrollZone", [25]);
+    const scrollRequests = [];
+    const subscription = editor.onDidRequestAutoscroll((request) => scrollRequests.push(request));
+    lumine.config.set("search-panel.scrollToResultOnLiveSearch", true);
 
-      mainModule.findView.findEditor.setText("one");
-      mainModule.findView.liveSearch();
+    mainModule.findView.findEditor.setText("one");
+    mainModule.findView.liveSearch();
 
-      expect(editor.getSelectedText()).toBe("one");
-      expect(scrollRequests.length).toBeGreaterThan(0);
-      expect(scrollRequests.every((request) => request.options.mode[1] === 100)).toBe(true);
-      scrollRequests.length = 0;
-      mainModule.findView.findNext();
-      expect(scrollRequests.at(-1).options.mode).toEqual([25, 25]);
-      subscription.dispose();
-    },
-  );
+    assert.equal(editor.getSelectedText(), "one");
+    assert.ok(scrollRequests.length > 0);
+    assert.equal(
+      scrollRequests.every((request) => request.options.mode[1] === 100),
+      true,
+    );
+    scrollRequests.length = 0;
+    mainModule.findView.findNext();
+    assert.deepEqual(scrollRequests.at(-1).options.mode, [25, 25]);
+    subscription.dispose();
+  });
 
   describe("activation and services", () => {
     it("registers search fields as inputs until deactivation", async () => {
@@ -62,56 +64,56 @@ describe("search-panel integration", () => {
       );
 
       for (const searchEditor of searchEditors) {
-        expect(lumine.textEditors.roleFor(searchEditor)).toBe("input");
+        assert.equal(lumine.textEditors.roleFor(searchEditor), "input");
       }
 
       await lumine.packages.deactivatePackage("search-panel");
 
       for (const searchEditor of searchEditors) {
-        expect(lumine.textEditors.roleFor(searchEditor)).toBeNull();
+        assert.equal(lumine.textEditors.roleFor(searchEditor), null);
       }
     });
 
     it("exposes the search-panel service", () => {
       const service = mainModule.provideSearchControl();
-      expect(typeof service.search).toBe("function");
-      expect(typeof service.getSearchState).toBe("function");
+      assert.equal(typeof service.search, "function");
+      assert.equal(typeof service.getSearchState, "function");
       let provided;
       const lease = lumine.packages.serviceHub.consume("search.control", "^2.0.0", (value) => {
         provided = value;
       });
-      expect(typeof provided?.getSearchState).toBe("function");
+      assert.equal(typeof provided?.getSearchState, "function");
       lease.dispose();
-      expect(typeof service.projectSearch).toBe("function");
-      expect(typeof service.showFind).toBe("function");
-      expect(typeof service.resultsMarkerLayerForTextEditor).toBe("function");
+      assert.equal(typeof service.projectSearch, "function");
+      assert.equal(typeof service.showFind, "function");
+      assert.equal(typeof service.resultsMarkerLayerForTextEditor, "function");
     });
 
-    it("releases detached result models and destroys the remaining models on deactivation", async () => {
+    it("releases detached result models and destroys the remaining models on deactivation", async (t) => {
       const sharedModel = mainModule.resultsModel;
       const detachedModel = mainModule.createResultsModel(mainModule.findOptions);
-      spyOn(sharedModel, "destroy").and.callThrough();
-      spyOn(detachedModel, "destroy").and.callThrough();
+      t.mock.method(sharedModel, "destroy");
+      t.mock.method(detachedModel, "destroy");
 
       mainModule.destroyResultsModel(detachedModel);
 
-      expect(detachedModel.destroy.calls.count()).toBe(1);
-      expect(mainModule.resultsModels.has(detachedModel)).toBe(false);
+      assert.equal(detachedModel.destroy.mock.callCount(), 1);
+      assert.equal(mainModule.resultsModels.has(detachedModel), false);
 
       await lumine.packages.deactivatePackage("search-panel");
 
-      expect(sharedModel.destroy).toHaveBeenCalled();
-      expect(detachedModel.destroy.calls.count()).toBe(1);
+      assert.ok(sharedModel.destroy.mock.callCount() > 0);
+      assert.equal(detachedModel.destroy.mock.callCount(), 1);
     });
 
-    it("reattaches a detached results pane to the shared model and its events", async () => {
+    it("reattaches a detached results pane to the shared model and its events", async (t) => {
       mainModule.createProjectFindView();
       const pane = mainModule.projectFindView.createResultsPane();
 
       await pane.dontOverrideTab();
       const detachedModel = pane.model;
       const sharedModel = mainModule.projectFindView.model;
-      spyOn(detachedModel, "destroy").and.callThrough();
+      t.mock.method(detachedModel, "destroy");
 
       const firstResult = Result.create({
         filePath: "C:\\project\\first.txt",
@@ -130,13 +132,14 @@ describe("search-panel integration", () => {
 
       await pane.dontOverrideTab();
 
-      expect(pane.model).toBe(sharedModel);
-      expect(pane.refs.resultsView.model).toBe(sharedModel);
-      expect(pane.refs.resultsView.resultRowGroups.map((group) => group.result.filePath)).toEqual([
-        firstResult.filePath,
-      ]);
-      expect(detachedModel.destroy.calls.count()).toBe(1);
-      expect(mainModule.resultsModels.has(detachedModel)).toBe(false);
+      assert.equal(pane.model, sharedModel);
+      assert.equal(pane.refs.resultsView.model, sharedModel);
+      assert.deepEqual(
+        pane.refs.resultsView.resultRowGroups.map((group) => group.result.filePath),
+        [firstResult.filePath],
+      );
+      assert.equal(detachedModel.destroy.mock.callCount(), 1);
+      assert.equal(mainModule.resultsModels.has(detachedModel), false);
 
       const secondResult = Result.create({
         filePath: "C:\\project\\second.txt",
@@ -154,11 +157,11 @@ describe("search-panel integration", () => {
       sharedModel.addResult(secondResult.filePath, secondResult);
       sharedModel.emitter.emit("did-finish-searching", sharedModel.getResultsSummary());
 
-      expect(pane.refs.resultsView.resultRowGroups.map((group) => group.result.filePath)).toEqual([
-        firstResult.filePath,
-        secondResult.filePath,
-      ]);
-      expect(pane.searchResults.matchCount).toBe(2);
+      assert.deepEqual(
+        pane.refs.resultsView.resultRowGroups.map((group) => group.result.filePath),
+        [firstResult.filePath, secondResult.filePath],
+      );
+      assert.equal(pane.searchResults.matchCount, 2);
 
       pane.destroy();
       await etch.destroy(pane);
@@ -166,33 +169,36 @@ describe("search-panel integration", () => {
   });
 
   describe("the buffer find panel", () => {
-    it("keeps the find panel and dock open when close comes from a dock", async () => {
-      jasmine.attachToDOM(workspaceElement);
+    it("keeps the find panel and dock open when close comes from a dock", async (t) => {
+      globalThis.attachToDOM(workspaceElement);
       lumine.commands.dispatch(workspaceElement, "search-panel:show");
       const element = document.createElement("div");
       const item = { element, getTitle: () => "Dock item", getDefaultLocation: () => "left" };
       await lumine.workspace.open(item);
-      spyOn(lumine.workspace.getCenter().getActivePane(), "shouldPromptToSaveItem").and.returnValue(
-        false,
+      t.mock.method(
+        lumine.workspace.getCenter().getActivePane(),
+        "shouldPromptToSaveItem",
+        () => false,
       );
 
       await lumine.commands.dispatch(element, "core:close");
 
-      expect(mainModule.findPanel.isVisible()).toBe(true);
-      expect(lumine.workspace.getLeftDock().getPaneItems()).toContain(item);
-      expect(editor.isDestroyed()).toBe(true);
+      assert.equal(mainModule.findPanel.isVisible(), true);
+      assert.ok(lumine.workspace.getLeftDock().getPaneItems().includes(item));
+      assert.equal(editor.isDestroyed(), true);
     });
 
     for (const surface of ["find field", "project paths field", "workspace"]) {
-      it(`closes the center editor from the ${surface} while keeping both panels open`, async () => {
-        jasmine.attachToDOM(workspaceElement);
+      it(`closes the center editor from the ${surface} while keeping both panels open`, async (t) => {
+        globalThis.attachToDOM(workspaceElement);
         lumine.commands.dispatch(workspaceElement, "search-panel:project-show");
         lumine.commands.dispatch(workspaceElement, "search-panel:show");
         mainModule.projectFindPanel.show();
-        spyOn(
+        t.mock.method(
           lumine.workspace.getCenter().getActivePane(),
           "shouldPromptToSaveItem",
-        ).and.returnValue(false);
+          () => false,
+        );
         const target =
           surface === "find field"
             ? mainModule.findView.findEditor.element
@@ -202,40 +208,40 @@ describe("search-panel integration", () => {
 
         await lumine.commands.dispatch(target, "core:close");
 
-        expect(editor.isDestroyed()).toBe(true);
-        expect(mainModule.findPanel.isVisible()).toBe(true);
-        expect(mainModule.projectFindPanel.isVisible()).toBe(true);
+        assert.equal(editor.isDestroyed(), true);
+        assert.equal(mainModule.findPanel.isVisible(), true);
+        assert.equal(mainModule.projectFindPanel.isVisible(), true);
       });
     }
 
-    it("hides only the find panel when cancel comes from a search field", async () => {
-      jasmine.attachToDOM(workspaceElement);
+    it("hides only the find panel when cancel comes from a search field", async (t) => {
+      globalThis.attachToDOM(workspaceElement);
       lumine.commands.dispatch(workspaceElement, "search-panel:project-show");
       lumine.commands.dispatch(workspaceElement, "search-panel:show");
       mainModule.projectFindPanel.show();
-      spyOn(lumine.workspace, "closeActivePaneItemOrEmptyPaneOrWindow");
+      t.mock.method(lumine.workspace, "closeActivePaneItemOrEmptyPaneOrWindow", () => {});
 
       await lumine.commands.dispatch(mainModule.findView.findEditor.element, "core:cancel");
 
-      expect(mainModule.findPanel.isVisible()).toBe(false);
-      expect(mainModule.projectFindPanel.isVisible()).toBe(true);
-      expect(lumine.workspace.closeActivePaneItemOrEmptyPaneOrWindow).not.toHaveBeenCalled();
-      expect(editor.isDestroyed()).toBe(false);
+      assert.equal(mainModule.findPanel.isVisible(), false);
+      assert.equal(mainModule.projectFindPanel.isVisible(), true);
+      assert.equal(lumine.workspace.closeActivePaneItemOrEmptyPaneOrWindow.mock.callCount(), 0);
+      assert.equal(editor.isDestroyed(), false);
     });
 
-    it("hides only the project find panel when cancel comes from its paths field", async () => {
-      jasmine.attachToDOM(workspaceElement);
+    it("hides only the project find panel when cancel comes from its paths field", async (t) => {
+      globalThis.attachToDOM(workspaceElement);
       lumine.commands.dispatch(workspaceElement, "search-panel:show");
       lumine.commands.dispatch(workspaceElement, "search-panel:project-show");
       mainModule.findPanel.show();
-      spyOn(lumine.workspace, "closeActivePaneItemOrEmptyPaneOrWindow");
+      t.mock.method(lumine.workspace, "closeActivePaneItemOrEmptyPaneOrWindow", () => {});
 
       await lumine.commands.dispatch(mainModule.projectFindView.pathsEditor.element, "core:cancel");
 
-      expect(mainModule.projectFindPanel.isVisible()).toBe(false);
-      expect(mainModule.findPanel.isVisible()).toBe(true);
-      expect(lumine.workspace.closeActivePaneItemOrEmptyPaneOrWindow).not.toHaveBeenCalled();
-      expect(editor.isDestroyed()).toBe(false);
+      assert.equal(mainModule.projectFindPanel.isVisible(), false);
+      assert.equal(mainModule.findPanel.isVisible(), true);
+      assert.equal(lumine.workspace.closeActivePaneItemOrEmptyPaneOrWindow.mock.callCount(), 0);
+      assert.equal(editor.isDestroyed(), false);
     });
 
     it("uses Tree-sitter grammars for regex patterns and replacements", () => {
@@ -243,23 +249,23 @@ describe("search-panel integration", () => {
 
       const findGrammar = mainModule.findView.findEditor.getGrammar();
       const replaceGrammar = mainModule.findView.replaceEditor.getGrammar();
-      expect(findGrammar.scopeName).toBe("source.regexp");
-      expect(findGrammar.constructor.name).toBe("TreeSitterGrammar");
-      expect(replaceGrammar.scopeName).toBe("source.regexp.replacement");
-      expect(replaceGrammar.constructor.name).toBe("TreeSitterGrammar");
+      assert.equal(findGrammar.scopeName, "source.regexp");
+      assert.equal(findGrammar.constructor.name, "TreeSitterGrammar");
+      assert.equal(replaceGrammar.scopeName, "source.regexp.replacement");
+      assert.equal(replaceGrammar.constructor.name, "TreeSitterGrammar");
 
       mainModule.findOptions.set({ useRegex: false });
-      expect(mainModule.findView.findEditor.getGrammar().scopeName).toBe("text.plain");
-      expect(mainModule.findView.replaceEditor.getGrammar().scopeName).toBe("text.plain");
+      assert.equal(mainModule.findView.findEditor.getGrammar().scopeName, "text.plain");
+      assert.equal(mainModule.findView.replaceEditor.getGrammar().scopeName, "text.plain");
     });
 
     it("shows and hides with the toggle command", () => {
       lumine.commands.dispatch(workspaceElement, "search-panel:show");
-      expect(mainModule.findPanel.isVisible()).toBe(true);
-      expect(workspaceElement.querySelector(".search-panel")).toExist();
+      assert.equal(mainModule.findPanel.isVisible(), true);
+      assert.ok(workspaceElement.querySelector(".search-panel") instanceof HTMLElement);
 
       lumine.commands.dispatch(workspaceElement, "search-panel:toggle");
-      expect(mainModule.findPanel.isVisible()).toBe(false);
+      assert.equal(mainModule.findPanel.isVisible(), false);
     });
 
     it("selects the next match found for the typed pattern", () => {
@@ -267,8 +273,8 @@ describe("search-panel integration", () => {
       mainModule.findView.findEditor.setText("one");
       lumine.commands.dispatch(workspaceElement, "search-panel:find-next");
 
-      expect(mainModule.findModel.markers.length).toBe(3);
-      expect(editor.getSelectedText()).toBe("one");
+      assert.equal(mainModule.findModel.markers.length, 3);
+      assert.equal(editor.getSelectedText(), "one");
     });
 
     it("routes selection commands through the active find view", () => {
@@ -279,7 +285,7 @@ describe("search-panel integration", () => {
 
       lumine.commands.dispatch(workspaceElement, "search-panel:use-selection-as-find-pattern");
 
-      expect(mainModule.findView.findEditor.getText()).toBe("two");
+      assert.equal(mainModule.findView.findEditor.getText(), "two");
     });
 
     it("replaces the current match in place", () => {
@@ -289,15 +295,15 @@ describe("search-panel integration", () => {
       lumine.commands.dispatch(workspaceElement, "search-panel:find-next");
       lumine.commands.dispatch(workspaceElement, "search-panel:replace-current");
 
-      expect(editor.getText()).toContain("2");
-      expect(editor.getText()).not.toContain("two");
+      assert.ok(editor.getText().includes("2"));
+      assert.ok(!editor.getText().includes("two"));
     });
 
     // A pattern with several matches, so the move after the replacement has
     // somewhere to land: navigate() beeps out early once the last result is
     // gone, and would leave focus wherever it already was.
-    jasmine.itWithDocumentFocus("replaces without pulling focus out of the editor", () => {
-      jasmine.attachToDOM(workspaceElement);
+    it("replaces without pulling focus out of the editor", () => {
+      globalThis.attachToDOM(workspaceElement);
       lumine.commands.dispatch(workspaceElement, "search-panel:show");
       mainModule.findView.findEditor.setText("one");
       mainModule.findView.replaceEditor.setText("1");
@@ -305,12 +311,12 @@ describe("search-panel integration", () => {
 
       lumine.commands.dispatch(editor.element, "search-panel:replace-next");
 
-      expect(editor.getText()).toContain("1");
-      expect(mainModule.findView.element.contains(document.activeElement)).toBe(false);
+      assert.ok(editor.getText().includes("1"));
+      assert.equal(mainModule.findView.element.contains(document.activeElement), false);
     });
 
-    jasmine.itWithDocumentFocus("keeps focus in the replace field when confirming from it", () => {
-      jasmine.attachToDOM(workspaceElement);
+    it("keeps focus in the replace field when confirming from it", () => {
+      globalThis.attachToDOM(workspaceElement);
       lumine.commands.dispatch(workspaceElement, "search-panel:show");
       mainModule.findView.findEditor.setText("one");
       mainModule.findView.replaceEditor.setText("1");
@@ -318,8 +324,8 @@ describe("search-panel integration", () => {
 
       lumine.commands.dispatch(mainModule.findView.replaceEditor.element, "core:confirm");
 
-      expect(editor.getText()).toContain("1");
-      expect(mainModule.findView.replaceEditor.element).toHaveFocus();
+      assert.ok(editor.getText().includes("1"));
+      assert.ok(mainModule.findView.replaceEditor.element.contains(document.activeElement));
     });
 
     it("replaces every match", () => {
@@ -328,24 +334,24 @@ describe("search-panel integration", () => {
       mainModule.findView.replaceEditor.setText("1");
       lumine.commands.dispatch(workspaceElement, "search-panel:replace-all");
 
-      expect(editor.getText()).not.toContain("one");
-      expect((editor.getText().match(/1/g) || []).length).toBe(3);
+      assert.ok(!editor.getText().includes("one"));
+      assert.equal((editor.getText().match(/1/g) || []).length, 3);
     });
 
-    jasmine.itWithDocumentFocus("clears the search fields without focusing the panel", () => {
+    it("clears the search fields without focusing the panel", (t) => {
       const outsideElement = document.createElement("button");
-      jasmine.attachToDOM(outsideElement);
+      globalThis.attachToDOM(outsideElement);
       mainModule.findView.findEditor.setText("one");
       mainModule.findView.replaceEditor.setText("1");
       outsideElement.focus();
-      const clear = spyOn(mainModule.findView, "clear").and.callThrough();
+      const clear = t.mock.method(mainModule.findView, "clear");
 
       lumine.commands.dispatch(mainModule.findView.element, "search-panel:clear");
 
-      expect(clear).toHaveBeenCalledTimes(1);
-      expect(mainModule.findView.findEditor.getText()).toBe("");
-      expect(mainModule.findView.replaceEditor.getText()).toBe("");
-      expect(outsideElement).toHaveFocus();
+      assert.equal(clear.mock.callCount(), 1);
+      assert.equal(mainModule.findView.findEditor.getText(), "");
+      assert.equal(mainModule.findView.replaceEditor.getText(), "");
+      assert.ok(outsideElement.contains(document.activeElement));
     });
   });
 
@@ -356,10 +362,10 @@ describe("search-panel integration", () => {
 
       const findGrammar = mainModule.projectFindView.findEditor.getGrammar();
       const replaceGrammar = mainModule.projectFindView.replaceEditor.getGrammar();
-      expect(findGrammar.scopeName).toBe("source.regexp");
-      expect(findGrammar.constructor.name).toBe("TreeSitterGrammar");
-      expect(replaceGrammar.scopeName).toBe("source.regexp.replacement");
-      expect(replaceGrammar.constructor.name).toBe("TreeSitterGrammar");
+      assert.equal(findGrammar.scopeName, "source.regexp");
+      assert.equal(findGrammar.constructor.name, "TreeSitterGrammar");
+      assert.equal(replaceGrammar.scopeName, "source.regexp.replacement");
+      assert.equal(replaceGrammar.constructor.name, "TreeSitterGrammar");
     });
 
     it("preserves overlapping buffer edits and marks the project replacement as conflicted", async () => {
@@ -384,20 +390,20 @@ describe("search-panel integration", () => {
           caseSensitive: true,
         });
 
-        expect(model.getPathCount()).toBe(2);
-        expect(model.getMatchCount()).toBe(4);
+        assert.equal(model.getPathCount(), 2);
+        assert.equal(model.getMatchCount(), 4);
 
         await model.replace("x$1x", model.getPaths());
 
         const summary = model.getResultsSummary();
-        expect(summary.replacementErrors).toBeNull();
-        expect(summary.replacedPathCount).toBe(2);
-        expect(summary.replacementCount).toBe(4);
-        expect(summary.matchCount).toBe(0);
-        expect(projectEditor.getText()).toBe(openBufferText);
-        expect(projectEditor.getFileState()).toBe("conflicted");
-        expect(fs.readFileSync(openPath, "utf8")).toBe("xalphax xbetax disk");
-        expect(fs.readFileSync(closedPath, "utf8")).toBe("xalphax xbetax disk");
+        assert.equal(summary.replacementErrors, null);
+        assert.equal(summary.replacedPathCount, 2);
+        assert.equal(summary.replacementCount, 4);
+        assert.ok(summary.matchCount === 0);
+        assert.equal(projectEditor.getText(), openBufferText);
+        assert.equal(projectEditor.getFileState(), "conflicted");
+        assert.equal(fs.readFileSync(openPath, "utf8"), "xalphax xbetax disk");
+        assert.equal(fs.readFileSync(closedPath, "utf8"), "xalphax xbetax disk");
       } finally {
         projectEditor?.destroy();
         lumine.project.setPaths([]);
@@ -405,7 +411,7 @@ describe("search-panel integration", () => {
       }
     });
 
-    it("merges captured project replacements while retaining buffer-only matches and their undo history", async () => {
+    it("merges captured project replacements while retaining buffer-only matches and their undo history", async (t) => {
       const projectDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "search-panel-replace-"));
       const openPath = path.join(projectDirectory, "open.txt");
       const closedPath = path.join(projectDirectory, "closed.txt");
@@ -421,7 +427,7 @@ describe("search-panel integration", () => {
         projectEditor = await lumine.workspace.open(openPath);
         await projectEditor.getBuffer().getFileWatchStartPromise();
         projectEditor.buffer.insert([0, 0], localText);
-        spyOn(projectEditor.buffer, "save").and.callThrough();
+        t.mock.method(projectEditor.buffer, "save");
 
         const model = mainModule.resultsModel;
         await model.search("\\b(alpha|beta)\\b", "", "x$1x", {
@@ -429,38 +435,38 @@ describe("search-panel integration", () => {
           caseSensitive: true,
         });
 
-        expect(model.getPathCount()).toBe(2);
-        expect(model.getMatchCount()).toBe(4);
+        assert.equal(model.getPathCount(), 2);
+        assert.equal(model.getMatchCount(), 4);
         replacementSubscription = model.onDidReplacePath((result) => {
           if (result.filePath === openPath) {
-            expect(projectEditor.getText()).toBe(localText + replacedDiskText);
-            expect(projectEditor.getFileState()).toBe("modified");
+            assert.equal(projectEditor.getText(), localText + replacedDiskText);
+            assert.equal(projectEditor.getFileState(), "modified");
           }
         });
 
         await model.replace("x$1x", model.getPaths());
 
         const summary = model.getResultsSummary();
-        expect(summary.replacementErrors).toBeNull();
-        expect(summary.replacedPathCount).toBe(2);
-        expect(summary.replacementCount).toBe(4);
-        expect(summary.matchCount).toBe(0);
-        expect(projectEditor.getText()).toBe(localText + replacedDiskText);
-        expect(projectEditor.getFileState()).toBe("modified");
-        expect(projectEditor.buffer.save).not.toHaveBeenCalled();
-        expect(fs.readFileSync(openPath, "utf8")).toBe(replacedDiskText);
-        expect(fs.readFileSync(closedPath, "utf8")).toBe(replacedDiskText);
+        assert.equal(summary.replacementErrors, null);
+        assert.equal(summary.replacedPathCount, 2);
+        assert.equal(summary.replacementCount, 4);
+        assert.ok(summary.matchCount === 0);
+        assert.equal(projectEditor.getText(), localText + replacedDiskText);
+        assert.equal(projectEditor.getFileState(), "modified");
+        assert.equal(projectEditor.buffer.save.mock.callCount(), 0);
+        assert.equal(fs.readFileSync(openPath, "utf8"), replacedDiskText);
+        assert.equal(fs.readFileSync(closedPath, "utf8"), replacedDiskText);
 
         projectEditor.undo();
 
-        expect(projectEditor.getText()).toBe(localText + diskText);
-        expect(projectEditor.getFileState()).toBe("modified");
-        expect(fs.readFileSync(openPath, "utf8")).toBe(replacedDiskText);
+        assert.equal(projectEditor.getText(), localText + diskText);
+        assert.equal(projectEditor.getFileState(), "modified");
+        assert.equal(fs.readFileSync(openPath, "utf8"), replacedDiskText);
 
         projectEditor.redo();
 
-        expect(projectEditor.getText()).toBe(localText + replacedDiskText);
-        expect(projectEditor.getFileState()).toBe("modified");
+        assert.equal(projectEditor.getText(), localText + replacedDiskText);
+        assert.equal(projectEditor.getFileState(), "modified");
       } finally {
         replacementSubscription?.dispose();
         projectEditor?.destroy();
@@ -482,14 +488,14 @@ describe("search-panel integration", () => {
 
       // The marker layer's visibility subscription creates the buffer panel at
       // activation, so existence is no longer the tell — visibility is.
-      expect(mainModule.findPanel.isVisible()).toBe(false);
-      expect(mainModule.projectFindPanel.isVisible()).toBe(true);
+      assert.equal(mainModule.findPanel.isVisible(), false);
+      assert.equal(mainModule.projectFindPanel.isVisible(), true);
     });
 
     it("shows with the project-show command", () => {
       lumine.commands.dispatch(workspaceElement, "search-panel:project-show");
-      expect(mainModule.projectFindPanel.isVisible()).toBe(true);
-      expect(workspaceElement.querySelector(".search-panel-project")).toExist();
+      assert.equal(mainModule.projectFindPanel.isVisible(), true);
+      assert.ok(workspaceElement.querySelector(".search-panel-project") instanceof HTMLElement);
     });
 
     it("routes selection commands through the visible project view", () => {
@@ -501,7 +507,7 @@ describe("search-panel integration", () => {
 
       lumine.commands.dispatch(workspaceElement, "search-panel:use-selection-as-find-pattern");
 
-      expect(mainModule.projectFindView.findEditor.getText()).toBe("two");
+      assert.equal(mainModule.projectFindView.findEditor.getText(), "two");
     });
 
     it("orders search options by regex engine, case, and word matching", () => {
@@ -511,7 +517,7 @@ describe("search-panel integration", () => {
         workspaceElement.querySelectorAll(".search-panel-project .btn-group-options > .btn"),
       ).map((button) => [...button.classList].find((className) => className.startsWith("option-")));
 
-      expect(optionClasses).toEqual([
+      assert.deepEqual(optionClasses, [
         "option-regex",
         "option-pcre2",
         "option-case-sensitive",
@@ -525,28 +531,28 @@ describe("search-panel integration", () => {
       lumine.commands.dispatch(workspaceElement, "search-panel:project-show");
       const button = workspaceElement.querySelector(".option-include-ignored-names");
 
-      expect(mainModule.resultsModel.getFindOptions().useCoreIgnoredNames).toBe(true);
-      expect(button.classList.contains("selected")).toBe(false);
+      assert.equal(mainModule.resultsModel.getFindOptions().useCoreIgnoredNames, true);
+      assert.equal(button.classList.contains("selected"), false);
 
       button.click();
 
-      expect(lumine.config.get("search-panel.ignoredNames")).toEqual([]);
-      expect(mainModule.resultsModel.getFindOptions().useCoreIgnoredNames).toBe(false);
-      expect(button.classList.contains("selected")).toBe(true);
+      assert.deepEqual(lumine.config.get("search-panel.ignoredNames"), []);
+      assert.equal(mainModule.resultsModel.getFindOptions().useCoreIgnoredNames, false);
+      assert.equal(button.classList.contains("selected"), true);
     });
 
     it("includes VCS-ignored files only for the current search when selected", () => {
       lumine.commands.dispatch(workspaceElement, "search-panel:project-show");
       const button = workspaceElement.querySelector(".option-include-vcs-ignored-paths");
 
-      expect(mainModule.resultsModel.getFindOptions().excludeVcsIgnoredPaths).toBe(true);
-      expect(button.classList.contains("selected")).toBe(false);
+      assert.equal(mainModule.resultsModel.getFindOptions().excludeVcsIgnoredPaths, true);
+      assert.equal(button.classList.contains("selected"), false);
 
       button.click();
 
-      expect(lumine.config.get("core.excludeVcsIgnoredPaths")).toBe(true);
-      expect(mainModule.resultsModel.getFindOptions().excludeVcsIgnoredPaths).toBe(false);
-      expect(button.classList.contains("selected")).toBe(true);
+      assert.equal(lumine.config.get("core.excludeVcsIgnoredPaths"), true);
+      assert.equal(mainModule.resultsModel.getFindOptions().excludeVcsIgnoredPaths, false);
+      assert.equal(button.classList.contains("selected"), true);
     });
 
     it("updates the option when the core VCS ignore preference changes", () => {
@@ -555,27 +561,27 @@ describe("search-panel integration", () => {
 
       lumine.config.set("core.excludeVcsIgnoredPaths", false);
 
-      expect(mainModule.resultsModel.getFindOptions().excludeVcsIgnoredPaths).toBe(false);
-      expect(button.classList.contains("selected")).toBe(true);
+      assert.equal(mainModule.resultsModel.getFindOptions().excludeVcsIgnoredPaths, false);
+      assert.equal(button.classList.contains("selected"), true);
     });
 
-    jasmine.itWithDocumentFocus("clears the search fields without focusing the panel", () => {
+    it("clears the search fields without focusing the panel", (t) => {
       const outsideElement = document.createElement("button");
-      jasmine.attachToDOM(outsideElement);
+      globalThis.attachToDOM(outsideElement);
       lumine.commands.dispatch(workspaceElement, "search-panel:project-show");
       mainModule.projectFindView.findEditor.setText("one");
       mainModule.projectFindView.replaceEditor.setText("1");
       mainModule.projectFindView.pathsEditor.setText("src");
       outsideElement.focus();
-      const clear = spyOn(mainModule.projectFindView, "clear").and.callThrough();
+      const clear = t.mock.method(mainModule.projectFindView, "clear");
 
       lumine.commands.dispatch(mainModule.projectFindView.element, "search-panel:clear");
 
-      expect(clear).toHaveBeenCalledTimes(1);
-      expect(mainModule.projectFindView.findEditor.getText()).toBe("");
-      expect(mainModule.projectFindView.replaceEditor.getText()).toBe("");
-      expect(mainModule.projectFindView.pathsEditor.getText()).toBe("");
-      expect(outsideElement).toHaveFocus();
+      assert.equal(clear.mock.callCount(), 1);
+      assert.equal(mainModule.projectFindView.findEditor.getText(), "");
+      assert.equal(mainModule.projectFindView.replaceEditor.getText(), "");
+      assert.equal(mainModule.projectFindView.pathsEditor.getText(), "");
+      assert.ok(outsideElement.contains(document.activeElement));
     });
   });
 
@@ -584,26 +590,23 @@ describe("search-panel integration", () => {
       const activeCount = lumine.workspace.getOpeners().length;
 
       await lumine.packages.deactivatePackage("search-panel");
-      expect(lumine.workspace.getOpeners().length).toBe(activeCount - 1);
+      assert.equal(lumine.workspace.getOpeners().length, activeCount - 1);
 
       await lumine.packages.activatePackage("search-panel");
-      expect(lumine.workspace.getOpeners().length).toBe(activeCount);
+      assert.equal(lumine.workspace.getOpeners().length, activeCount);
 
       await lumine.packages.deactivatePackage("search-panel");
       await lumine.packages.activatePackage("search-panel");
-      expect(lumine.workspace.getOpeners().length).toBe(activeCount);
+      assert.equal(lumine.workspace.getOpeners().length, activeCount);
     });
 
-    it("keeps pattern-dependent commands cold and restores selection-derived commands after reactivation", async () => {
+    it("keeps pattern-dependent commands cold and restores selection-derived commands after reactivation", async (t) => {
       await lumine.packages.deactivatePackage("search-panel");
       await lumine.packages.startPackage("search-panel");
       mainModule = lumine.packages.getActivePackage("search-panel").mainModule;
-      let createFindView = spyOn(mainModule, "createFindView").and.callThrough();
-      const findNext = spyOn(
-        mainModule.ensureRuntime().FindView.prototype,
-        "findNext",
-      ).and.callThrough();
-      expect(lumine.packages.getPackageLifecycleState("search-panel")).toBe("active");
+      let createFindView = t.mock.method(mainModule, "createFindView");
+      const findNext = t.mock.method(mainModule.ensureRuntime().FindView.prototype, "findNext");
+      assert.equal(lumine.packages.getPackageLifecycleState("search-panel"), "active");
 
       const hasCommand = (name) =>
         lumine.commands
@@ -611,37 +614,37 @@ describe("search-panel integration", () => {
           .some(({ name: commandName }) => commandName === name);
 
       await lumine.commands.dispatch(workspaceElement, "search-panel:find-next");
-      expect(createFindView).not.toHaveBeenCalled();
-      expect(lumine.commands.canDispatch(workspaceElement, "search-panel:find-next")).toBeFalse();
+      assert.equal(createFindView.mock.callCount(), 0);
+      assert.equal(lumine.commands.canDispatch(workspaceElement, "search-panel:find-next"), false);
       await lumine.commands.dispatch(workspaceElement, "search-panel:find-next-selected");
-      expect(lumine.packages.getPackageLifecycleState("search-panel")).toBe("active");
-      expect(hasCommand("search-panel:find-next")).toBe(true);
-      expect(mainModule.findView).not.toBeNull();
-      expect(createFindView).toHaveBeenCalled();
-      expect(findNext).toHaveBeenCalledTimes(1);
+      assert.equal(lumine.packages.getPackageLifecycleState("search-panel"), "active");
+      assert.equal(hasCommand("search-panel:find-next"), true);
+      assert.notEqual(mainModule.findView, null);
+      assert.ok(createFindView.mock.callCount() > 0);
+      assert.equal(findNext.mock.callCount(), 1);
 
       await lumine.packages.deactivatePackage("search-panel");
-      expect(hasCommand("search-panel:find-next")).toBe(false);
+      assert.equal(hasCommand("search-panel:find-next"), false);
       await lumine.packages.startPackage("search-panel");
       mainModule = lumine.packages.getActivePackage("search-panel").mainModule;
-      createFindView = spyOn(mainModule, "createFindView").and.callThrough();
-      createFindView.calls.reset();
+      createFindView = t.mock.method(mainModule, "createFindView");
+      createFindView.mock.resetCalls();
       editor.setSelectedBufferRange([
         [0, 0],
         [0, 3],
       ]);
 
       await lumine.commands.dispatch(workspaceElement, "search-panel:replace-next");
-      expect(createFindView).not.toHaveBeenCalled();
+      assert.equal(createFindView.mock.callCount(), 0);
       await lumine.commands.dispatch(
         workspaceElement,
         "search-panel:use-selection-as-replace-pattern",
       );
-      expect(lumine.packages.getPackageLifecycleState("search-panel")).toBe("active");
-      expect(hasCommand("search-panel:replace-next")).toBe(true);
-      expect(mainModule.findView).not.toBeNull();
-      expect(createFindView).toHaveBeenCalled();
-      expect(mainModule.findView.replaceEditor.getText()).toBe("one");
+      assert.equal(lumine.packages.getPackageLifecycleState("search-panel"), "active");
+      assert.equal(hasCommand("search-panel:replace-next"), true);
+      assert.notEqual(mainModule.findView, null);
+      assert.ok(createFindView.mock.callCount() > 0);
+      assert.equal(mainModule.findView.replaceEditor.getText(), "one");
     });
   });
 });

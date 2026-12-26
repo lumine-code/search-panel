@@ -38,7 +38,7 @@ jobs:
         run: npm run format:check
 
   integration:
-    # Run the Jasmine spec suite inside a real Lumine build; the specs exercise
+    # Run the Node integration suite inside a real Lumine build; the specs exercise
     # the editor runtime (text editors, config, and service wiring).
     name: Lumine integration specs on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -51,7 +51,6 @@ jobs:
       run:
         shell: bash
     env:
-      LUMINE_JASMINE_REPORTER: list
       LUMINE_HOME: ${{ github.workspace }}/search-panel-spec-home
       HOME: ${{ github.workspace }}/search-panel-spec-home
       USERPROFILE: ${{ github.workspace }}/search-panel-spec-home
@@ -105,12 +104,12 @@ jobs:
       - name: Install spec dependency packages
         working-directory: lumine
         run: node script/install-spec-packages.js --package ../search-panel --home "$LUMINE_HOME" --github-env "$GITHUB_ENV"
-      - name: Run the Jasmine spec suite
+      - name: Run the Node integration suite
         working-directory: lumine
         timeout-minutes: 20
         run: |
           if [[ "$RUNNER_OS" == "Linux" ]]; then
-            xvfb-run --auto-servernum npm start -- --test ../search-panel/spec
+            xvfb-run --auto-servernum node script/test-renderer.js ../search-panel/test/integration
           else
-            npm start -- --test ../search-panel/spec
+            node script/test-renderer.js ../search-panel/test/integration
           fi

@@ -1,11 +1,13 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const etch = require("@lumine-code/etch");
-const FindOptions = require("../lib/find-options");
-const ResultsModel = require("../lib/results-model");
-const ResultsView = require("../lib/results-view");
+const FindOptions = require("../../lib/find-options");
+const ResultsModel = require("../../lib/results-model");
+const ResultsView = require("../../lib/results-view");
 
 describe("Project result open command activity", () => {
   let model, view, editor, confirm, openInNewTab, reveal;
-  beforeEach(() => {
+  beforeEach((t) => {
     model = new ResultsModel(new FindOptions());
     model.results = {
       "example.txt": ResultsModel.Result.create({
@@ -24,13 +26,14 @@ describe("Project result open command activity", () => {
     };
     editor = lumine.workspace.buildTextEditor();
     editor.setText("one\nsecond");
-    spyOn(lumine.workspace, "open").and.resolveTo(editor);
-    confirm = spyOn(ResultsView.prototype, "confirmResult").and.callThrough();
-    openInNewTab = spyOn(ResultsView.prototype, "openInNewTab").and.callThrough();
+    const openResult = editor;
+    t.mock.method(lumine.workspace, "open", async () => openResult);
+    confirm = t.mock.method(ResultsView.prototype, "confirmResult");
+    openInNewTab = t.mock.method(ResultsView.prototype, "openInNewTab");
     view = new ResultsView({ model });
-    jasmine.attachToDOM(view.element);
+    globalThis.attachToDOM(view.element);
     view.selectedRowIndex = 1;
-    reveal = spyOn(lumine.scrollbars, "reveal");
+    reveal = t.mock.method(lumine.scrollbars, "reveal", () => {});
   });
   afterEach(async () => {
     await view?.destroy();
@@ -43,11 +46,14 @@ describe("Project result open command activity", () => {
       const port = view.refs.listView.element;
       const before = port.scrollTop;
       lumine.commands.dispatch(view.element, command);
-      expect(reveal).toHaveBeenCalledOnceWith(port);
-      expect(port.scrollTop).toBe(before);
-      await (command === "core:confirm" ? confirm : openInNewTab).calls.mostRecent().returnValue;
-      expect(lumine.workspace.open).toHaveBeenCalled();
-      expect(editor.getSelectedText()).toBe("one");
+      assert.deepEqual(
+        reveal.mock.calls.map((call) => call.arguments),
+        [[port]],
+      );
+      assert.equal(port.scrollTop, before);
+      await (command === "core:confirm" ? confirm : openInNewTab).mock.calls.at(-1).result;
+      assert.ok(lumine.workspace.open.mock.callCount() > 0);
+      assert.equal(editor.getSelectedText(), "one");
     });
   }
 
@@ -56,26 +62,29 @@ describe("Project result open command activity", () => {
       view.selectedRowIndex = 0;
       if (collapsed) {
         await view.collapseResult();
-        reveal.calls.reset();
+        reveal.mock.resetCalls();
       }
       lumine.commands.dispatch(view.element, "core:confirm");
-      await confirm.calls.mostRecent().returnValue;
-      expect(reveal).toHaveBeenCalledOnceWith(view.refs.listView.element);
-      expect(view.selectedRow().group.data.isCollapsed).toBe(!collapsed);
-      expect(lumine.workspace.open).not.toHaveBeenCalled();
+      await confirm.mock.calls.at(-1).result;
+      assert.deepEqual(
+        reveal.mock.calls.map((call) => call.arguments),
+        [[view.refs.listView.element]],
+      );
+      assert.equal(view.selectedRow().group.data.isCollapsed, !collapsed);
+      assert.equal(lumine.workspace.open.mock.callCount(), 0);
     });
   }
 
-  it("leaves empty commands, copying, typing and rerendering without navigation activity", async () => {
+  it("leaves empty commands, copying, typing and rerendering without navigation activity", async (t) => {
     view.selectedRowIndex = -1;
     lumine.commands.dispatch(view.element, "core:confirm");
     lumine.commands.dispatch(view.element, "search-panel:open-in-new-tab");
-    await confirm.calls.mostRecent().returnValue;
+    await confirm.mock.calls.at(-1).result;
     view.selectedRowIndex = 1;
-    spyOn(lumine.clipboard, "write");
+    t.mock.method(lumine.clipboard, "write", () => {});
     lumine.commands.dispatch(view.element, "core:copy");
     view.element.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
     await etch.update(view);
-    expect(reveal).not.toHaveBeenCalled();
+    assert.equal(reveal.mock.callCount(), 0);
   });
 });

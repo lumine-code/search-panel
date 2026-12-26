@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -5,7 +7,6 @@ const path = require("node:path");
 describe("Search project transitions", () => {
   let root, projectA, projectB, main, release;
   beforeEach(async () => {
-    jasmine.useRealClock();
     root = fs.realpathSync.native(
       fs.mkdtempSync(path.join(os.tmpdir(), "lumine-search-transition-")),
     );
@@ -14,7 +15,7 @@ describe("Search project transitions", () => {
     fs.mkdirSync(projectA);
     fs.mkdirSync(projectB);
     fs.writeFileSync(path.join(projectA, "source.txt"), "needle A\n");
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     main = (await lumine.packages.activatePackage("search-panel")).mainModule;
     lumine.project.setPaths([projectB]);
     await main.workspaceState.update("patterns", {
@@ -46,56 +47,55 @@ describe("Search project transitions", () => {
     await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     release = null;
   });
-  it("applies incoming patterns before paths change without starting a project scan", async () => {
-    const scans = spyOn(lumine.workspace, "scan").and.returnValue(
-      Object.assign(Promise.resolve(), { cancel() {} }),
-    );
+  it("applies incoming patterns before paths change without starting a project scan", async (t) => {
+    const scanResult = Object.assign(Promise.resolve(), { cancel() {} });
+    const scans = t.mock.method(lumine.workspace, "scan", () => scanResult);
     let observedRoots;
     const subscription = main.workspaceState.observe("patterns", (_state, { scopeChanged }) => {
       if (scopeChanged) observedRoots = lumine.project.getPaths();
     });
     try {
-      expect(await lumine.project.setState([projectB])).toBe(true);
-      expect(observedRoots).toEqual([projectA]);
-      expect(main.projectFindView.pathsEditor.getText()).toBe("b/**");
-      expect(main.projectFindView.replaceEditor.getText()).toBe("replacement B");
-      expect(scans).not.toHaveBeenCalled();
+      assert.equal(await lumine.project.setState([projectB]), true);
+      assert.deepEqual(observedRoots, [projectA]);
+      assert.equal(main.projectFindView.pathsEditor.getText(), "b/**");
+      assert.equal(main.projectFindView.replaceEditor.getText(), "replacement B");
+      assert.equal(scans.mock.callCount(), 0);
     } finally {
       subscription.dispose();
     }
   });
-  it("does not launch an outgoing search after its result pane finishes opening in the next project", async () => {
+  it("does not launch an outgoing search after its result pane finishes opening in the next project", async (t) => {
     const view = main.projectFindView;
     const opened = new Promise((resolve) => (release = resolve));
-    spyOn(view, "showResultPane").and.returnValue(opened);
-    const scans = spyOn(lumine.workspace, "scan").and.returnValue(
-      Object.assign(Promise.resolve(), { cancel() {} }),
-    );
+    const showResultPaneResult = opened;
+    t.mock.method(view, "showResultPane", () => showResultPaneResult);
+    const scanResult2 = Object.assign(Promise.resolve(), { cancel() {} });
+    const scans = t.mock.method(lumine.workspace, "scan", () => scanResult2);
     const searching = view.search();
-    expect(await lumine.project.setState([projectB])).toBe(true);
-    expect(main.workspaceState.get("patterns").pathsPattern).toBe("b/**");
+    assert.equal(await lumine.project.setState([projectB]), true);
+    assert.equal(main.workspaceState.get("patterns").pathsPattern, "b/**");
     release();
     await searching;
     await main.workspaceState.mutate("patterns", (value) => value);
-    expect(scans).not.toHaveBeenCalled();
-    expect(main.workspaceState.get("patterns").pathsPattern).toBe("b/**");
-    expect(main.workspaceState.get("patterns").replacePattern).toBe("replacement B");
+    assert.equal(scans.mock.callCount(), 0);
+    assert.equal(main.workspaceState.get("patterns").pathsPattern, "b/**");
+    assert.equal(main.workspaceState.get("patterns").replacePattern, "replacement B");
   });
 
-  it("retires an outgoing search as soon as storage changes, before project paths are restored", async () => {
+  it("retires an outgoing search as soon as storage changes, before project paths are restored", async (t) => {
     const view = main.projectFindView;
     const opened = new Promise((resolve) => (release = resolve));
-    spyOn(view, "showResultPane").and.returnValue(opened);
-    const scans = spyOn(lumine.workspace, "scan").and.returnValue(
-      Object.assign(Promise.resolve(), { cancel() {} }),
-    );
+    const showResultPaneResult2 = opened;
+    t.mock.method(view, "showResultPane", () => showResultPaneResult2);
+    const scanResult3 = Object.assign(Promise.resolve(), { cancel() {} });
+    const scans = t.mock.method(lumine.workspace, "scan", () => scanResult3);
     const storage = lumine.packages.storage;
     const switchProject = storage.switchProject.bind(storage);
     let releaseSwitch;
     let didRebind;
     const rebound = new Promise((resolve) => (didRebind = resolve));
     const resumeSwitch = new Promise((resolve) => (releaseSwitch = resolve));
-    spyOn(storage, "switchProject").and.callFake((paths) => {
+    t.mock.method(storage, "switchProject", (paths) => {
       const switching = switchProject(paths);
       if (paths[0] !== projectB) return switching;
       didRebind();
@@ -105,12 +105,12 @@ describe("Search project transitions", () => {
     const changing = lumine.project.setState([projectB]);
     await rebound;
     try {
-      expect(lumine.project.getPaths()).toEqual([projectA]);
+      assert.deepEqual(lumine.project.getPaths(), [projectA]);
       release();
       await searching;
       await main.workspaceState.mutate("patterns", (value) => value);
-      expect(scans).not.toHaveBeenCalled();
-      expect(main.workspaceState.get("patterns").pathsPattern).toBe("b/**");
+      assert.equal(scans.mock.callCount(), 0);
+      assert.equal(main.workspaceState.get("patterns").pathsPattern, "b/**");
     } finally {
       release();
       releaseSwitch();
@@ -119,26 +119,32 @@ describe("Search project transitions", () => {
     }
   });
 
-  it("starts only the latest search when two result-pane openings overlap", async () => {
+  it("starts only the latest search when two result-pane openings overlap", async (t) => {
     const view = main.projectFindView;
     let releaseFirst;
     const firstPane = new Promise((resolve) => (releaseFirst = resolve));
     const lastPane = new Promise((resolve) => (release = resolve));
-    spyOn(view, "showResultPane").and.returnValues(firstPane, lastPane);
-    const scans = spyOn(lumine.workspace, "scan").and.returnValue(
-      Object.assign(Promise.resolve(), { cancel() {} }),
+    t.mock.method(
+      view,
+      "showResultPane",
+      (
+        (values) => () =>
+          values.shift()
+      )([firstPane, lastPane]),
     );
+    const scanResult4 = Object.assign(Promise.resolve(), { cancel() {} });
+    const scans = t.mock.method(lumine.workspace, "scan", () => scanResult4);
     const first = view.search();
     view.findEditor.setText("latest needle");
     const last = view.search();
     try {
       releaseFirst();
       await first;
-      expect(scans).not.toHaveBeenCalled();
+      assert.equal(scans.mock.callCount(), 0);
       release();
       await last;
-      expect(scans).toHaveBeenCalledTimes(1);
-      expect(scans.calls.mostRecent().args[0].source).toBe("latest needle");
+      assert.equal(scans.mock.callCount(), 1);
+      assert.equal(scans.mock.calls.at(-1).arguments[0].source, "latest needle");
     } finally {
       releaseFirst();
       release();

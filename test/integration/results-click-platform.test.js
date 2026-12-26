@@ -1,6 +1,8 @@
-const FindOptions = require("../lib/find-options");
-const ResultsModel = require("../lib/results-model");
-const ResultsView = require("../lib/results-view");
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const FindOptions = require("../../lib/find-options");
+const ResultsModel = require("../../lib/results-model");
+const ResultsView = require("../../lib/results-view");
 
 describe("Project search result platform gestures", () => {
   let model, view;
@@ -22,7 +24,7 @@ describe("Project search result platform gestures", () => {
       }),
     };
     view = new ResultsView({ model });
-    jasmine.attachToDOM(view.element);
+    globalThis.attachToDOM(view.element);
   });
   afterEach(async () => {
     await view?.destroy();
@@ -30,8 +32,8 @@ describe("Project search result platform gestures", () => {
   });
 
   for (const platform of ["win32", "linux", "darwin"]) {
-    it(`confirms Ctrl-click on Windows/Linux and preserves the macOS context gesture (${platform})`, () => {
-      const confirm = spyOn(view, "confirmResult");
+    it(`confirms Ctrl-click on Windows/Linux and preserves the macOS context gesture (${platform})`, (t) => {
+      const confirm = t.mock.method(view, "confirmResult", () => {});
       const row = document.createElement("li");
       row.className = "list-item path-row";
       row.dataset.filePath = "example.txt";
@@ -47,8 +49,8 @@ describe("Project search result platform gestures", () => {
           cancelable: true,
         });
         row.dispatchEvent(event);
-        expect(confirm.calls.count()).toBe(platform === "darwin" ? 0 : 1);
-        expect(event.defaultPrevented).toBe(platform !== "darwin");
+        assert.equal(confirm.mock.callCount(), platform === "darwin" ? 0 : 1);
+        assert.equal(event.defaultPrevented, platform !== "darwin");
       } finally {
         Object.defineProperty(process, "platform", descriptor);
       }

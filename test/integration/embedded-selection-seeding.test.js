@@ -1,11 +1,12 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("Find panel selection from embedded editors", () => {
   let main, item, editor, registration, workspaceElement, wasConnected;
 
-  beforeEach(async () => {
-    jasmine.useRealClock();
+  beforeEach(async (t) => {
     for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"])
-      spyOn(lumine.shell, method).and.resolveTo();
-    spyOn(lumine.application, "openWindow").and.resolveTo();
+      t.mock.method(lumine.shell, method, async () => {});
+    t.mock.method(lumine.application, "openWindow", async () => {});
     workspaceElement = lumine.views.getView(lumine.workspace);
     wasConnected = workspaceElement.isConnected;
     if (!wasConnected) document.body.appendChild(workspaceElement);
@@ -48,22 +49,22 @@ describe("Find panel selection from embedded editors", () => {
       },
     };
     await lumine.workspace.open(item);
-    expect(lumine.workspace.getCenter().getActiveTextEditor()).toBeUndefined();
+    assert.equal(lumine.workspace.getCenter().getActiveTextEditor(), undefined);
     main.ensureRuntime();
-    expect(main.findModel.getEditor()).toBe(editor);
+    assert.equal(main.findModel.getEditor(), editor);
   }
 
   it("seeds the find field from the current embedded viewer selection", async () => {
     await openEmbeddedSelection();
     main.findOptions.set({ useRegex: true });
     lumine.commands.dispatch(item.getElement(), "search-panel:show");
-    expect(main.findView.findEditor.getText()).toBe("\\(selected\\)");
+    assert.equal(main.findView.findEditor.getText(), "\\(selected\\)");
   });
 
   it("seeds the replace field from the current embedded viewer selection", async () => {
     await openEmbeddedSelection();
     lumine.commands.dispatch(item.getElement(), "search-panel:show-replace");
-    expect(main.findView.replaceEditor.getText()).toBe("(selected)");
+    assert.equal(main.findView.replaceEditor.getText(), "(selected)");
   });
 
   it("retains selection seeding for an ordinary pane editor", async () => {
@@ -75,6 +76,6 @@ describe("Find panel selection from embedded editors", () => {
     ]);
     item = editor;
     lumine.commands.dispatch(editor.getElement(), "search-panel:show");
-    expect(main.findView.findEditor.getText()).toBe("ordinary");
+    assert.equal(main.findView.findEditor.getText(), "ordinary");
   });
 });

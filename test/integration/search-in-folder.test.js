@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -18,9 +20,9 @@ describe("Search in Folder from the tree context menu", () => {
   }
 
   async function searchInFolder(directory) {
-    expect(await tree.revealPath(directory, { show: true, focus: false })).toBe("revealed");
+    assert.equal(await tree.revealPath(directory, { show: true, focus: false }), "revealed");
     const entry = tree.entryForPath(directory);
-    expect(entry?.getPath()).toBe(directory);
+    assert.equal(entry?.getPath(), directory);
     return openFolderMenu(entry);
   }
 
@@ -30,8 +32,8 @@ describe("Search in Folder from the tree context menu", () => {
     });
     try {
       const item = popup.rootList.items.find(({ template }) => template.command === folderCommand);
-      expect(item.template.label).toBe("Search in Folder");
-      expect(item.enabled).toBeTrue();
+      assert.equal(item.template.label, "Search in Folder");
+      assert.equal(item.enabled, true);
       item.element.click();
       await Promise.resolve();
     } finally {
@@ -45,7 +47,6 @@ describe("Search in Folder from the tree context menu", () => {
   }
 
   beforeEach(async () => {
-    jasmine.useRealClock();
     originalPaths = lumine.project.getPaths();
     temporaryRoot = fs.realpathSync.native(os.tmpdir());
     fixture = fs.mkdtempSync(path.join(temporaryRoot, "search-in-folder-"));
@@ -55,7 +56,7 @@ describe("Search in Folder from the tree context menu", () => {
       for (const name of folderNames) write(root, name, "nested", "match.txt");
     }
     lumine.project.setPaths(roots);
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     await lumine.packages.activatePackage("language-regex");
     main = (await lumine.packages.activatePackage("search-panel")).mainModule;
     tree = (await lumine.packages.activatePackage("tree-view")).mainModule.getTreeViewInstance();
@@ -79,9 +80,7 @@ describe("Search in Folder from the tree context menu", () => {
       view.findEditor.setText("needle");
       await search(view);
 
-      expect(view.model.getPaths())
-        .withContext(name)
-        .toEqual([path.join(directory, "nested", "match.txt")]);
+      assert.deepEqual(view.model.getPaths(), [path.join(directory, "nested", "match.txt")], name);
     }
   });
 
@@ -89,15 +88,17 @@ describe("Search in Folder from the tree context menu", () => {
     const directory = path.join(roots[1], "has,comma");
     const view = await searchInFolder(directory);
     const autofilled = view.pathsEditor.getText();
-    expect(autofilled).toMatch(/\/has\\,comma$/);
-    expect(view.pathsEditor.element.closest("[hidden]")).toBeNull();
+    assert.match(autofilled, /\/has\\,comma$/);
+    assert.equal(view.pathsEditor.element.closest("[hidden]"), null);
     const edited = autofilled.replace("has\\,comma", "\\{curly\\}");
     view.pathsEditor.setText(edited);
     view.findEditor.setText("needle");
     await search(view);
 
-    expect(view.model.getPaths()).toEqual([path.join(roots[1], "{curly}", "nested", "match.txt")]);
-    expect(main.pathsHistory.items).toEqual([edited]);
+    assert.deepEqual(view.model.getPaths(), [
+      path.join(roots[1], "{curly}", "nested", "match.txt"),
+    ]);
+    assert.deepEqual(main.pathsHistory.items, [edited]);
   });
 
   it("uses the same field for literal folders, manual globs, and their history", async () => {
@@ -112,25 +113,25 @@ describe("Search in Folder from the tree context menu", () => {
     view.findEditor.setText("needle");
     view.pathsEditor.setText(glob);
     await search(view);
-    expect(view.model.getPaths().sort()).toEqual(matching.sort());
+    assert.deepEqual(view.model.getPaths().sort(), matching.sort());
 
     const directory = path.join(roots[1], "has,comma");
     await searchInFolder(directory);
     const folderQuery = view.pathsEditor.getText();
     await search(view);
-    expect(view.model.getPaths()).toEqual([path.join(directory, "nested", "match.txt")]);
+    assert.deepEqual(view.model.getPaths(), [path.join(directory, "nested", "match.txt")]);
 
-    expect(main.pathsHistory.items).toEqual([glob, folderQuery]);
+    assert.deepEqual(main.pathsHistory.items, [glob, folderQuery]);
     const draft = "/manual/**/included.js";
     const filteredFolder = folderQuery + ", " + draft;
     view.pathsEditor.setText(filteredFolder);
     await search(view);
-    expect(view.model.getPaths()).toEqual([]);
+    assert.deepEqual(view.model.getPaths(), []);
 
     view.pathsEditor.setText(draft);
     await search(view);
-    expect(view.model.getPaths().sort()).toEqual(matching);
-    expect(main.pathsHistory.items).toEqual([glob, folderQuery, filteredFolder, draft]);
+    assert.deepEqual(view.model.getPaths().sort(), matching);
+    assert.deepEqual(main.pathsHistory.items, [glob, folderQuery, filteredFolder, draft]);
   });
 
   it("uses the selected directories when the menu is opened on a selected entry", async () => {
@@ -145,22 +146,22 @@ describe("Search in Folder from the tree context menu", () => {
     tree.showMultiSelectMenuIfNecessary();
 
     const view = await openFolderMenu(selectedFileEntry);
-    expect(view.pathsEditor.getText()).toContain("with \\[brackets\\]");
-    expect(view.pathsEditor.getText()).toContain("has\\,comma");
-    expect(view.pathsEditor.getText()).not.toContain("sibling.txt");
+    assert.ok(view.pathsEditor.getText().includes("with \\[brackets\\]"));
+    assert.ok(view.pathsEditor.getText().includes("has\\,comma"));
+    assert.ok(!view.pathsEditor.getText().includes("sibling.txt"));
     view.findEditor.setText("needle");
     await search(view);
-    expect(view.model.getPaths().sort()).toEqual([
+    assert.deepEqual(view.model.getPaths().sort(), [
       path.join(first, "nested", "match.txt"),
       path.join(second, "nested", "match.txt"),
     ]);
 
     const unselected = path.join(roots[1], "with spaces");
     const unselectedEntry = tree.entryForPath(unselected);
-    expect(unselectedEntry?.getPath()).toBe(unselected);
+    assert.equal(unselectedEntry?.getPath(), unselected);
     await openFolderMenu(unselectedEntry);
     await search(view);
-    expect(view.model.getPaths()).toEqual([path.join(unselected, "nested", "match.txt")]);
+    assert.deepEqual(view.model.getPaths(), [path.join(unselected, "nested", "match.txt")]);
   });
 
   it("produces no matches if the chosen folder disappears before searching", async () => {
@@ -170,11 +171,11 @@ describe("Search in Folder from the tree context menu", () => {
     view.findEditor.setText("needle");
     await search(view);
 
-    expect(view.model.getPaths()).toEqual([]);
-    expect(lumine.commands.canDispatch(view.element, replaceCommand)).toBeFalse();
+    assert.deepEqual(view.model.getPaths(), []);
+    assert.equal(lumine.commands.canDispatch(view.element, replaceCommand), false);
   });
 
-  it("replaces the prepared matches and refreshes within the selected literal folder", async () => {
+  it("replaces the prepared matches and refreshes within the selected literal folder", async (t) => {
     const directory = path.join(roots[1], "!exclamation");
     const selected = path.join(directory, "nested", "match.txt");
     const otherRoot = path.join(roots[0], "!exclamation", "nested", "match.txt");
@@ -183,31 +184,31 @@ describe("Search in Folder from the tree context menu", () => {
     view.findEditor.setText("needle");
     view.replaceEditor.setText("changed");
     await search(view);
-    expect(view.model.getPaths()).toEqual([selected]);
+    assert.deepEqual(view.model.getPaths(), [selected]);
 
-    spyOn(lumine.window, "confirm").and.resolveTo(0);
+    t.mock.method(lumine.window, "confirm", async () => 0);
     await lumine.commands.dispatch(view.replaceEditor.element, replaceCommand);
 
-    expect(view.model.getResultsSummary().replacementCount).toBe(1);
-    expect(view.model.getPaths()).toEqual([]);
-    expect(fs.readFileSync(selected, "utf8")).toBe("changed\n");
-    expect(fs.readFileSync(otherRoot, "utf8")).toBe("needle\n");
-    expect(fs.readFileSync(sibling, "utf8")).toBe("needle\n");
+    assert.equal(view.model.getResultsSummary().replacementCount, 1);
+    assert.deepEqual(view.model.getPaths(), []);
+    assert.equal(fs.readFileSync(selected, "utf8"), "changed\n");
+    assert.equal(fs.readFileSync(otherRoot, "utf8"), "needle\n");
+    assert.equal(fs.readFileSync(sibling, "utf8"), "needle\n");
   });
 
-  it("rejects a pending replacement confirmation when the chosen folder changes", async () => {
+  it("rejects a pending replacement confirmation when the chosen folder changes", async (t) => {
     const first = path.join(roots[0], "{curly}");
     const second = path.join(roots[1], "{curly}");
     const view = await searchInFolder(first);
     view.findEditor.setText("needle");
     view.replaceEditor.setText("changed");
     await search(view);
-    expect(view.model.getPaths()).toEqual([path.join(first, "nested", "match.txt")]);
+    assert.deepEqual(view.model.getPaths(), [path.join(first, "nested", "match.txt")]);
 
     let entered, finish;
     const ready = new Promise((resolve) => (entered = resolve));
     const confirmation = new Promise((resolve) => (finish = resolve));
-    spyOn(lumine.window, "confirm").and.callFake(() => {
+    t.mock.method(lumine.window, "confirm", () => {
       entered();
       return confirmation;
     });
@@ -219,13 +220,13 @@ describe("Search in Folder from the tree context menu", () => {
       ]);
       if (!confirming) throw new Error("Replace All did not request confirmation");
       await searchInFolder(second);
-      expect(lumine.commands.canDispatch(view.element, replaceCommand)).toBeFalse();
+      assert.equal(lumine.commands.canDispatch(view.element, replaceCommand), false);
     } finally {
       finish(0);
       await replacement;
     }
 
-    expect(fs.readFileSync(path.join(first, "nested", "match.txt"), "utf8")).toBe("needle\n");
-    expect(fs.readFileSync(path.join(second, "nested", "match.txt"), "utf8")).toBe("needle\n");
+    assert.equal(fs.readFileSync(path.join(first, "nested", "match.txt"), "utf8"), "needle\n");
+    assert.equal(fs.readFileSync(path.join(second, "nested", "match.txt"), "utf8"), "needle\n");
   });
 });

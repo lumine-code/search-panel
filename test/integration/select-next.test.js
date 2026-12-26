@@ -1,8 +1,10 @@
+const { describe, beforeEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("search-panel select-next commands", () => {
   let editor, editorElement;
 
   beforeEach(async () => {
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     editor = await lumine.workspace.open();
     editor.setText("foo bar\nfoo baz\nfoo qux\n");
     editorElement = lumine.views.getView(editor);
@@ -19,14 +21,14 @@ describe("search-panel select-next commands", () => {
     try {
       for (const suffix of ["select-next", "select-all", "select-undo", "select-skip"]) {
         const command = `search-panel:${suffix}`;
-        expect(lumine.commands.canDispatch(editorElement, command)).toBe(true);
-        expect(lumine.commands.canDispatch(lumine.workspace.getElement(), command)).toBe(false);
-        expect(lumine.commands.canDispatch(mini.getElement(), command)).toBe(false);
+        assert.equal(lumine.commands.canDispatch(editorElement, command), true);
+        assert.equal(lumine.commands.canDispatch(lumine.workspace.getElement(), command), false);
+        assert.equal(lumine.commands.canDispatch(mini.getElement(), command), false);
       }
       dispatch("search-panel:select-next");
       const ranges = editor.getSelectedBufferRanges();
       lumine.commands.dispatch(lumine.workspace.getElement(), "search-panel:select-all");
-      expect(editor.getSelectedBufferRanges()).toEqual(ranges);
+      assert.deepEqual(editor.getSelectedBufferRanges(), ranges);
     } finally {
       mini.destroy();
     }
@@ -35,18 +37,18 @@ describe("search-panel select-next commands", () => {
   it("selects the word under the cursor, then the next occurrence", () => {
     editor.setCursorBufferPosition([0, 1]);
     dispatch("search-panel:select-next");
-    expect(selectedTexts()).toEqual(["foo"]);
+    assert.deepEqual(selectedTexts(), ["foo"]);
 
     dispatch("search-panel:select-next");
-    expect(editor.getSelections().length).toBe(2);
-    expect(selectedTexts()).toEqual(["foo", "foo"]);
+    assert.equal(editor.getSelections().length, 2);
+    assert.deepEqual(selectedTexts(), ["foo", "foo"]);
   });
 
   it("selects all occurrences", () => {
     editor.setCursorBufferPosition([0, 1]);
     dispatch("search-panel:select-all");
-    expect(editor.getSelections().length).toBe(3);
-    expect(selectedTexts()).toEqual(["foo", "foo", "foo"]);
+    assert.equal(editor.getSelections().length, 3);
+    assert.deepEqual(selectedTexts(), ["foo", "foo", "foo"]);
   });
 
   it("skips the current occurrence and selects the next", () => {
@@ -56,19 +58,22 @@ describe("search-panel select-next commands", () => {
     dispatch("search-panel:select-next");
 
     const ranges = editor.getSelectedBufferRanges();
-    expect(ranges.length).toBe(2);
+    assert.equal(ranges.length, 2);
     // The first occurrence was skipped, so no selection remains on line 0.
-    expect(ranges.some((r) => r.start.row === 0)).toBe(false);
+    assert.equal(
+      ranges.some((r) => r.start.row === 0),
+      false,
+    );
   });
 
   it("undoes the last added selection", () => {
     editor.setCursorBufferPosition([0, 1]);
     dispatch("search-panel:select-next");
     dispatch("search-panel:select-next");
-    expect(editor.getSelections().length).toBe(2);
+    assert.equal(editor.getSelections().length, 2);
 
     dispatch("search-panel:select-undo");
-    expect(editor.getSelections().length).toBe(1);
+    assert.equal(editor.getSelections().length, 1);
   });
 
   it("undoes the latest live selection after a manual replacement of three occurrences", () => {
@@ -80,8 +85,11 @@ describe("search-panel select-next commands", () => {
     ]);
     editor.setSelectedBufferRanges(ranges);
     dispatch("search-panel:select-undo");
-    expect(editor.getSelectedBufferRanges()).toEqual(ranges.slice(0, 2));
-    expect(selectedTexts()).toEqual(["bar", "baz"]);
+    assert.deepEqual(
+      editor.getSelectedBufferRanges().map((range) => range.serialize()),
+      ranges.slice(0, 2),
+    );
+    assert.deepEqual(selectedTexts(), ["bar", "baz"]);
   });
 
   const columns = (...pairs) =>
@@ -90,17 +98,20 @@ describe("search-panel select-next commands", () => {
       [0, end],
     ]);
 
-  it("restores a partial selection merged by Select Next in its original creation order", () => {
+  it("restores a partial selection merged by Select Next in its original creation order", (t) => {
     editor.setText("foo foo foo foo");
     editor.setSelectedBufferRanges(columns([12, 14], [0, 3]));
-    const snapshot = spyOn(editor, "getSelectedBufferRanges").and.callThrough();
+    const snapshot = t.mock.method(editor, "getSelectedBufferRanges");
     dispatch("search-panel:select-next");
     dispatch("search-panel:select-next");
-    expect(snapshot).not.toHaveBeenCalled();
+    assert.equal(snapshot.mock.callCount(), 0);
     dispatch("search-panel:select-next");
-    expect(selectedTexts()).toEqual(["foo", "foo", "foo", "foo"]);
+    assert.deepEqual(selectedTexts(), ["foo", "foo", "foo", "foo"]);
     dispatch("search-panel:select-undo");
-    expect(editor.getSelectedBufferRanges()).toEqual(columns([12, 14], [0, 3], [4, 7], [8, 11]));
+    assert.deepEqual(
+      editor.getSelectedBufferRanges().map((range) => range.serialize()),
+      columns([12, 14], [0, 3], [4, 7], [8, 11]),
+    );
   });
 
   it("undoes a later addition before restoring the merge with its original directions", () => {
@@ -112,20 +123,23 @@ describe("search-panel select-next commands", () => {
     dispatch("search-panel:select-next");
     dispatch("search-panel:select-undo");
     dispatch("search-panel:select-undo");
-    expect(editor.getSelectedBufferRanges()).toEqual(initial);
-    expect(editor.getSelections().map((selection) => selection.isReversed())).toEqual([
-      false,
-      true,
-    ]);
+    assert.deepEqual(
+      editor.getSelectedBufferRanges().map((range) => range.serialize()),
+      initial,
+    );
+    assert.deepEqual(
+      editor.getSelections().map((selection) => selection.isReversed()),
+      [false, true],
+    );
   });
 
-  it("does not capture merge history for adjacent nonempty occurrences", () => {
+  it("does not capture merge history for adjacent nonempty occurrences", (t) => {
     editor.setText("foofoofoo");
     editor.setSelectedBufferRanges(columns([0, 3], [3, 6]));
-    const read = spyOn(editor, "getSelectedBufferRanges").and.callThrough();
+    const read = t.mock.method(editor, "getSelectedBufferRanges");
     dispatch("search-panel:select-next");
-    expect(selectedTexts()).toEqual(["foo", "foo", "foo"]);
-    expect(read).not.toHaveBeenCalled();
+    assert.deepEqual(selectedTexts(), ["foo", "foo", "foo"]);
+    assert.equal(read.mock.callCount(), 0);
   });
 
   it("skips a merged match without losing the partial selection it extended", () => {
@@ -133,7 +147,10 @@ describe("search-panel select-next commands", () => {
     editor.setSelectedBufferRanges(columns([4, 6], [0, 3]));
     dispatch("search-panel:select-next");
     dispatch("search-panel:select-skip");
-    expect(editor.getSelectedBufferRanges()).toEqual(columns([4, 6], [0, 3], [8, 11]));
+    assert.deepEqual(
+      editor.getSelectedBufferRanges().map((range) => range.serialize()),
+      columns([4, 6], [0, 3], [8, 11]),
+    );
   });
 
   it("retires the saved merge when a cursor was added independently", () => {
@@ -143,7 +160,10 @@ describe("search-panel select-next commands", () => {
     editor.addCursorAtBufferPosition([0, 10]);
     dispatch("search-panel:select-undo");
     dispatch("search-panel:select-undo");
-    expect(editor.getSelectedBufferRanges()).toEqual(columns([0, 3]));
+    assert.deepEqual(
+      editor.getSelectedBufferRanges().map((range) => range.serialize()),
+      columns([0, 3]),
+    );
   });
 
   for (const change of ["text", "selection"]) {
@@ -155,48 +175,57 @@ describe("search-panel select-next commands", () => {
       else editor.setSelectedBufferRanges(columns([1, 3], [8, 11]));
       const current = editor.getSelectedBufferRanges();
       dispatch("search-panel:select-undo");
-      expect(editor.getSelectedBufferRanges()).toEqual(current.slice(0, -1));
+      assert.deepEqual(editor.getSelectedBufferRanges(), current.slice(0, -1));
     });
   }
 
-  it("rejects an oversized occurrence query before reading the selected text", () => {
+  it("rejects an oversized occurrence query before reading the selected text", (t) => {
     editor.setText("x".repeat(65537));
     editor.selectAll();
     const selected = editor.getSelectedBufferRange();
-    const read = spyOn(editor.getBuffer(), "getTextInRange").and.callThrough();
-    spyOn(lumine.notifications, "addWarning");
+    const read = t.mock.method(editor.getBuffer(), "getTextInRange");
+    t.mock.method(lumine.notifications, "addWarning", () => {});
     dispatch("search-panel:select-next");
     dispatch("search-panel:select-all");
     dispatch("search-panel:select-skip");
-    expect(read).not.toHaveBeenCalled();
-    expect(editor.getSelectedBufferRange()).toEqual(selected);
-    expect(lumine.notifications.addWarning).toHaveBeenCalledTimes(3);
+    assert.equal(read.mock.callCount(), 0);
+    assert.deepEqual(editor.getSelectedBufferRange(), selected);
+    assert.equal(lumine.notifications.addWarning.mock.callCount(), 3);
   });
 
-  it("reads a selected word once when wrapping, skipping or selecting all", () => {
+  it("reads a selected word once when wrapping, skipping or selecting all", (t) => {
     // Linux also reads the new selection for PRIMARY. Isolate that observer so
     // every read counted here belongs to the search command.
-    spyOn(editorElement.getComponent(), "didChangeSelectionRange").and.stub();
+    t.mock.method(editorElement.getComponent(), "didChangeSelectionRange", () => {});
     const options = { singleLine: false, maxLength: 64 * 1024 };
-    const read = spyOn(editor, "getSelectedText").and.callThrough();
+    const read = t.mock.method(editor, "getSelectedText");
     editor.setSelectedBufferRange([
       [2, 0],
       [2, 3],
     ]);
-    read.calls.reset();
+    read.mock.resetCalls();
     dispatch("search-panel:select-next");
-    expect(read).toHaveBeenCalledOnceWith(options);
-    expect(editor.getSelectedBufferRange().start.row).toBe(0);
-    read.calls.reset();
+    assert.deepEqual(
+      read.mock.calls.map((call) => call.arguments),
+      [[options]],
+    );
+    assert.ok(editor.getSelectedBufferRange().start.row === 0);
+    read.mock.resetCalls();
     dispatch("search-panel:select-skip");
-    expect(read).toHaveBeenCalledOnceWith(options);
-    expect(editor.getSelectedBufferRange().start.row).toBe(1);
+    assert.deepEqual(
+      read.mock.calls.map((call) => call.arguments),
+      [[options]],
+    );
+    assert.equal(editor.getSelectedBufferRange().start.row, 1);
     editor.setCursorBufferPosition([0, 1]);
     editor.clearSelections();
-    read.calls.reset();
+    read.mock.resetCalls();
     dispatch("search-panel:select-all");
-    expect(read).toHaveBeenCalledOnceWith(options);
-    expect(selectedTexts()).toEqual(["foo", "foo", "foo"]);
+    assert.deepEqual(
+      read.mock.calls.map((call) => call.arguments),
+      [[options]],
+    );
+    assert.deepEqual(selectedTexts(), ["foo", "foo", "foo"]);
   });
 
   it("uses the surviving selection for a skip when selected texts differ", () => {
@@ -211,11 +240,11 @@ describe("search-panel select-next commands", () => {
       ],
     ]);
     dispatch("search-panel:select-skip");
-    expect(selectedTexts()).toEqual(["foo", "foo"]);
-    expect(editor.getSelectedBufferRange().start.row).toBe(1);
+    assert.deepEqual(selectedTexts(), ["foo", "foo"]);
+    assert.equal(editor.getSelectedBufferRange().start.row, 1);
   });
 
-  it("keeps both selections intact when the surviving query exceeds the budget", () => {
+  it("keeps both selections intact when the surviving query exceeds the budget", (t) => {
     editor.setText("x".repeat(65537) + "\nfoo");
     editor.setSelectedBufferRanges([
       [
@@ -228,51 +257,51 @@ describe("search-panel select-next commands", () => {
       ],
     ]);
     const ranges = editor.getSelectedBufferRanges();
-    const read = spyOn(editor.getBuffer(), "getTextInRange").and.callThrough();
-    spyOn(lumine.notifications, "addWarning");
+    const read = t.mock.method(editor.getBuffer(), "getTextInRange");
+    t.mock.method(lumine.notifications, "addWarning", () => {});
     dispatch("search-panel:select-skip");
-    expect(editor.getSelectedBufferRanges()).toEqual(ranges);
-    expect(lumine.notifications.addWarning).toHaveBeenCalledTimes(1);
-    expect(read).not.toHaveBeenCalled();
+    assert.deepEqual(editor.getSelectedBufferRanges(), ranges);
+    assert.equal(lumine.notifications.addWarning.mock.callCount(), 1);
+    assert.equal(read.mock.callCount(), 0);
   });
 
-  it("rejects empty-selection word lookup before scanning a giant row", () => {
+  it("rejects empty-selection word lookup before scanning a giant row", (t) => {
     editor.setText("x".repeat(65537));
     editor.setCursorBufferPosition([0, 100]);
-    const word = spyOn(editor.getLastCursor(), "getCurrentWordBufferRange").and.throwError(
-      "Unexpected whole-line scan",
-    );
-    spyOn(lumine.notifications, "addWarning");
+    const word = t.mock.method(editor.getLastCursor(), "getCurrentWordBufferRange", () => {
+      throw new Error("Unexpected whole-line scan");
+    });
+    t.mock.method(lumine.notifications, "addWarning", () => {});
     dispatch("search-panel:select-next");
-    expect(word).not.toHaveBeenCalled();
-    expect(editor.getSelectedBufferRange().isEmpty()).toBe(true);
-    expect(lumine.notifications.addWarning).toHaveBeenCalled();
+    assert.equal(word.mock.callCount(), 0);
+    assert.equal(editor.getSelectedBufferRange().isEmpty(), true);
+    assert.ok(lumine.notifications.addWarning.mock.callCount() > 0);
   });
 
-  it("checks all cursor positions before expanding words without copying the cursor list", () => {
+  it("checks all cursor positions before expanding words without copying the cursor list", (t) => {
     editor.setText("x".repeat(65537) + "\nsmall");
     editor.setCursorBufferPosition([0, 100]);
     editor.addCursorAtBufferPosition([1, 1]);
-    const cursors = spyOn(editor, "getCursors").and.callThrough();
-    const expand = spyOn(editor, "selectWordsContainingCursors");
-    spyOn(lumine.notifications, "addWarning");
+    const cursors = t.mock.method(editor, "getCursors");
+    const expand = t.mock.method(editor, "selectWordsContainingCursors", () => {});
+    t.mock.method(lumine.notifications, "addWarning", () => {});
     dispatch("search-panel:select-all");
-    expect(expand).not.toHaveBeenCalled();
-    expect(cursors).not.toHaveBeenCalled();
-    expect(lumine.notifications.addWarning).toHaveBeenCalledTimes(1);
+    assert.equal(expand.mock.callCount(), 0);
+    assert.equal(cursors.mock.callCount(), 0);
+    assert.equal(lumine.notifications.addWarning.mock.callCount(), 1);
   });
 
-  it("reports excessive occurrence selections without silently selecting a prefix", () => {
+  it("reports excessive occurrence selections without silently selecting a prefix", (t) => {
     editor.setText("one ".repeat(2500));
     editor.setSelectedBufferRange([
       [0, 0],
       [0, 3],
     ]);
-    spyOn(lumine.notifications, "addWarning");
+    t.mock.method(lumine.notifications, "addWarning", () => {});
     dispatch("search-panel:select-all");
-    expect(editor.getSelections().length).toBe(1);
-    expect(editor.getSelectedText()).toBe("one");
-    expect(lumine.notifications.addWarning).toHaveBeenCalled();
+    assert.equal(editor.getSelections().length, 1);
+    assert.equal(editor.getSelectedText(), "one");
+    assert.ok(lumine.notifications.addWarning.mock.callCount() > 0);
   });
 
   it("preserves whole-word boundaries while scanning the literal occurrence", () => {
@@ -282,21 +311,24 @@ describe("search-panel select-next commands", () => {
     const model = lumine.packages
       .getActivePackage("search-panel")
       .mainModule.selectNextObjects.get(editor);
-    expect(model.wordSelected).toBe(true);
+    assert.equal(model.wordSelected, true);
     dispatch("search-panel:select-all");
-    expect(editor.getSelectedBufferRanges()).toEqual([
+    assert.deepEqual(
+      editor.getSelectedBufferRanges().map((item) => item.serialize()),
       [
-        [0, 0],
-        [0, 3],
+        [
+          [0, 0],
+          [0, 3],
+        ],
+        [
+          [1, 0],
+          [1, 3],
+        ],
+        [
+          [1, 4],
+          [1, 7],
+        ],
       ],
-      [
-        [1, 0],
-        [1, 3],
-      ],
-      [
-        [1, 4],
-        [1, 7],
-      ],
-    ]);
+    );
   });
 });

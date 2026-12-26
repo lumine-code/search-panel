@@ -1,3 +1,6 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -5,11 +8,10 @@ const path = require("node:path");
 describe("Native project result boundaries", () => {
   let main, directory, workspaceElement, wasConnected;
 
-  beforeEach(async () => {
-    jasmine.useRealClock();
+  beforeEach(async (t) => {
     for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"])
-      spyOn(lumine.shell, method).and.resolveTo();
-    spyOn(lumine.application, "openWindow").and.resolveTo();
+      t.mock.method(lumine.shell, method, async () => {});
+    t.mock.method(lumine.application, "openWindow", async () => {});
     workspaceElement = lumine.views.getView(lumine.workspace);
     wasConnected = workspaceElement.isConnected;
     if (!wasConnected) document.body.appendChild(workspaceElement);
@@ -50,17 +52,21 @@ describe("Native project result boundaries", () => {
     fs.writeFileSync(path.join(directory, "rows.txt"), "needle\n".repeat(count));
     main.projectFindView.findEditor.setText("needle");
     await main.projectFindView.search();
-    expect(main.resultsModel.getMatchCount()).toBe(count);
+    assert.equal(main.resultsModel.getMatchCount(), count);
     const pane = lumine.workspace.paneForURI("lumine://search-panel/project-results");
     const view = pane.itemForURI("lumine://search-panel/project-results").refs.resultsView;
-    expect(view.resultRowGroups.length).toBe(1);
-    expect(view.resultRowGroups[0]?.rows.length).toBe(count + 1);
+    assert.equal(view.resultRowGroups.length, 1);
+    assert.equal(view.resultRowGroups[0]?.rows.length, count + 1);
     return view;
   }
 
-  it("builds the reported fifty-thousand-match file without argument overflow", async () => {
-    await searchRows(50000);
-  }, 30000);
+  it(
+    "builds the reported fifty-thousand-match file without argument overflow",
+    { timeout: 30000 },
+    async () => {
+      await searchRows(50000);
+    },
+  );
 
   it("keeps ordinary three-row search grouping intact", async () => {
     await searchRows(3);
@@ -74,10 +80,10 @@ describe("Native project result boundaries", () => {
     const uri = "lumine://search-panel/project-results";
     const view = lumine.workspace.paneForURI(uri).itemForURI(uri).refs.resultsView;
     await waitForFrames(() => view.refs.listView.element.querySelector(".match"));
-    expect(view.refs.listView.element.querySelectorAll(".match").length).toBe(64);
-    expect(main.resultsModel.getMatchCount()).toBe(128);
+    assert.equal(view.refs.listView.element.querySelectorAll(".match").length, 64);
+    assert.equal(main.resultsModel.getMatchCount(), 128);
     await main.resultsModel.replace("changed", [file]);
-    expect(fs.readFileSync(file, "utf8")).toBe("changed ".repeat(128));
+    assert.equal(fs.readFileSync(file, "utf8"), "changed ".repeat(128));
   });
 
   it("refreshes file and match totals when a finished search gains, updates or loses results", async () => {
@@ -87,29 +93,34 @@ describe("Native project result boundaries", () => {
     const original = model.getResult(file);
     model.setResult(file, { ...original, matches: original.matches.slice(0, 1), matchCount: 1 });
     await lumine.views.getNextUpdatePromise();
-    expect(paneItem.refs.previewCount.textContent).toBe("1 result found in 1 file");
+    assert.equal(paneItem.refs.previewCount.textContent, "1 result found in 1 file");
     model.removeResult(file);
     await lumine.views.getNextUpdatePromise();
-    expect(paneItem.refs.previewCount.textContent).toContain("No results found");
-    expect(paneItem.element.classList.contains("no-results")).toBeTrue();
+    assert.ok(paneItem.refs.previewCount.textContent.includes("No results found"));
+    assert.equal(paneItem.element.classList.contains("no-results"), true);
     model.addResult(file, original);
     await lumine.views.getNextUpdatePromise();
-    expect(paneItem.refs.previewCount.textContent).toBe("3 results found in 1 file");
-    expect(paneItem.element.classList.contains("no-results")).toBeFalse();
+    assert.equal(paneItem.refs.previewCount.textContent, "3 results found in 1 file");
+    assert.equal(paneItem.element.classList.contains("no-results"), false);
   });
 
-  it("signals a handled result boundary without requiring a scroll or selection change", async () => {
+  it("signals a handled result boundary without requiring a scroll or selection change", async (t) => {
     const view = await searchRows(1);
     await view.selectRow(1);
-    const reveal = spyOn(lumine.scrollbars, "reveal");
+    const reveal = t.mock.method(lumine.scrollbars, "reveal", () => {});
     const before = view.refs.listView.element.scrollTop;
     lumine.commands.dispatch(view.element, "core:move-down");
-    expect(view.selectedRowIndex).toBe(1);
-    expect(view.refs.listView.element.scrollTop).toBe(before);
-    expect(reveal).toHaveBeenCalledWith(view.refs.listView.element);
-    reveal.calls.reset();
+    assert.equal(view.selectedRowIndex, 1);
+    assert.equal(view.refs.listView.element.scrollTop, before);
+    assert.ok(
+      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+        reveal.mock.calls,
+        [view.refs.listView.element],
+      ),
+    );
+    reveal.mock.resetCalls();
     view.element.dispatchEvent(new KeyboardEvent("keydown", { key: "q", bubbles: true }));
-    expect(reveal).not.toHaveBeenCalled();
+    assert.equal(reveal.mock.callCount(), 0);
   });
 
   it("uses each capture when replacing several includes across owned files", async () => {
@@ -120,11 +131,12 @@ describe("Native project result boundaries", () => {
     main.projectFindView.findEditor.setText("#include <(mousepad/.*)>");
     main.resultsModel.getFindOptions().set({ useRegex: true });
     await main.projectFindView.search();
-    expect(main.resultsModel.getMatchCount()).toBe(3);
+    assert.equal(main.resultsModel.getMatchCount(), 3);
     await main.resultsModel.replace('#include "$1"', [first, second]);
-    expect(fs.readFileSync(first, "utf8")).toBe(
+    assert.equal(
+      fs.readFileSync(first, "utf8"),
       '#include "mousepad/private.h"\n#include "mousepad/application.h"\n',
     );
-    expect(fs.readFileSync(second, "utf8")).toBe('#include "mousepad/other.h"\n');
+    assert.equal(fs.readFileSync(second, "utf8"), '#include "mousepad/other.h"\n');
   });
 });

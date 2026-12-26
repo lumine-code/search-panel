@@ -1,11 +1,13 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const { CompositeDisposable, Emitter } = require("lumine");
 
 describe("document find panels in editor windows", () => {
   let subscriptions;
 
   beforeEach(async () => {
-    jasmine.useRealClock();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     await lumine.packages.activatePackage("search-panel");
     subscriptions = new CompositeDisposable();
   });
@@ -25,7 +27,7 @@ describe("document find panels in editor windows", () => {
     return control;
   }
 
-  it("uses the supplied window for options, visibility, search, events and commands", async () => {
+  it("uses the supplied window for options, visibility, search, events and commands", async (t) => {
     const workspace = lumine.workspace;
     const mainWindow = workspace.getMainWindow();
     const first = await workspace.open();
@@ -36,9 +38,9 @@ describe("document find panels in editor windows", () => {
     extra.getEditorContainer().getActivePane().activateItem(second, { activatePane: true });
 
     const control = getControl();
-    const changed = jasmine.createSpy("window visibility");
-    const changedOption = jasmine.createSpy("window option");
-    const updated = jasmine.createSpy("window results");
+    const changed = t.mock.fn();
+    const changedOption = t.mock.fn();
+    const updated = t.mock.fn();
     subscriptions.add(
       control.onDidChangeFindVisibility(changed, extra),
       control.onDidChangeFindOptions(changedOption, extra),
@@ -46,38 +48,49 @@ describe("document find panels in editor windows", () => {
     );
     control.showFind();
     control.showReplace(extra);
-    expect(control.isFindVisible(mainWindow)).toBe(true);
-    expect(control.isFindVisible(extra)).toBe(true);
-    expect(changed).toHaveBeenCalledOnceWith(true);
-    expect(mainWindow.getElement().classList.contains("find-visible")).toBe(true);
-    expect(extra.getElement().classList.contains("find-visible")).toBe(true);
+    assert.equal(control.isFindVisible(mainWindow), true);
+    assert.equal(control.isFindVisible(extra), true);
+    assert.deepEqual(
+      changed.mock.calls.map((call) => call.arguments),
+      [[true]],
+    );
+    assert.equal(mainWindow.getElement().classList.contains("find-visible"), true);
+    assert.equal(extra.getElement().classList.contains("find-visible"), true);
 
     await control.search("alpha");
-    updated.calls.reset();
-    changedOption.calls.reset();
+    updated.mock.resetCalls();
+    changedOption.mock.resetCalls();
     await control.search("beta", undefined, extra);
-    expect(updated).toHaveBeenCalledWith(extra);
-    expect(changedOption).toHaveBeenCalledWith({ findPattern: "beta" });
-    expect(control.getFindOptions().findPattern).toBe("alpha");
-    expect(control.getFindOptions(extra).findPattern).toBe("beta");
-    expect(control.getSearchState().count).toBe(2);
-    expect(control.getSearchState(extra).count).toBe(3);
+    assert.ok(updated.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [extra])));
+    assert.ok(
+      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+        changedOption.mock.calls,
+        [{ findPattern: "beta" }],
+      ),
+    );
+    assert.equal(control.getFindOptions().findPattern, "alpha");
+    assert.equal(control.getFindOptions(extra).findPattern, "beta");
+    assert.equal(control.getSearchState().count, 2);
+    assert.equal(control.getSearchState(extra).count, 3);
     await lumine.commands.dispatch(second.getElement(), "search-panel:find-next");
-    expect(second.getSelectedText()).toBe("beta");
+    assert.equal(second.getSelectedText(), "beta");
 
-    const localFocus = spyOn(extra.getElement(), "focus").and.callThrough();
-    const mainFocus = spyOn(mainWindow.getElement(), "focus").and.callThrough();
+    const localFocus = t.mock.method(extra.getElement(), "focus");
+    const mainFocus = t.mock.method(mainWindow.getElement(), "focus");
     control.hideFind(extra);
-    expect(localFocus).toHaveBeenCalled();
-    expect(mainFocus).not.toHaveBeenCalled();
-    expect(changed.calls.allArgs()).toEqual([[true], [false]]);
-    expect(control.isFindVisible(extra)).toBe(false);
-    expect(control.isFindVisible()).toBe(true);
-    expect(mainWindow.getElement().classList.contains("find-visible")).toBe(true);
-    expect(extra.getElement().classList.contains("find-visible")).toBe(false);
+    assert.ok(localFocus.mock.callCount() > 0);
+    assert.equal(mainFocus.mock.callCount(), 0);
+    assert.deepEqual(
+      changed.mock.calls.map((call) => call.arguments),
+      [[true], [false]],
+    );
+    assert.equal(control.isFindVisible(extra), false);
+    assert.equal(control.isFindVisible(), true);
+    assert.equal(mainWindow.getElement().classList.contains("find-visible"), true);
+    assert.equal(extra.getElement().classList.contains("find-visible"), false);
   });
 
-  it("keeps explicitly scoped adapter lookups independent across editor windows", async () => {
+  it("keeps explicitly scoped adapter lookups independent across editor windows", async (t) => {
     const workspace = lumine.workspace;
     const extra = await workspace.openEditorWindow({ show: false });
     const adapters = new Map();
@@ -120,8 +133,8 @@ describe("document find panels in editor windows", () => {
       }),
     );
     const control = getControl();
-    const mainUpdated = jasmine.createSpy("main results");
-    const extraUpdated = jasmine.createSpy("auxiliary results");
+    const mainUpdated = t.mock.fn();
+    const extraUpdated = t.mock.fn();
     subscriptions.add(
       control.onDidUpdate(mainUpdated, workspace.getMainWindow()),
       control.onDidUpdate(extraUpdated, extra),
@@ -130,32 +143,32 @@ describe("document find panels in editor windows", () => {
     const pendingMain = control.search("first");
     const pendingExtra = control.search("second", undefined, extra);
     try {
-      expect(control.getSearchState().pending).toBe(true);
-      expect(control.getSearchState(extra).pending).toBe(true);
-      mainUpdated.calls.reset();
-      extraUpdated.calls.reset();
+      assert.equal(control.getSearchState().pending, true);
+      assert.equal(control.getSearchState(extra).pending, true);
+      mainUpdated.mock.resetCalls();
+      extraUpdated.mock.resetCalls();
       second.resolve();
       await pendingExtra;
-      expect(extraUpdated).toHaveBeenCalledWith(extra);
-      expect(mainUpdated).not.toHaveBeenCalled();
-      expect(control.getSearchState(extra)).toEqual({
+      assert.ok(extraUpdated.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [extra])));
+      assert.equal(mainUpdated.mock.callCount(), 0);
+      assert.deepEqual(control.getSearchState(extra), {
         count: 3,
         pending: false,
         complete: true,
         markerCount: 0,
         error: null,
       });
-      expect(control.getSearchState().pending).toBe(true);
+      assert.equal(control.getSearchState().pending, true);
     } finally {
       first.resolve();
       second.resolve();
       await Promise.all([pendingMain, pendingExtra]);
     }
-    expect(mainUpdated).toHaveBeenCalled();
-    expect(control.getSearchState().count).toBe(2);
+    assert.ok(mainUpdated.mock.callCount() > 0);
+    assert.equal(control.getSearchState().count, 2);
   });
 
-  it("keeps local patterns and replacement targets while another window is active", async () => {
+  it("keeps local patterns and replacement targets while another window is active", async (t) => {
     const workspace = lumine.workspace;
     const first = await workspace.open();
     first.setText("alpha alpha");
@@ -167,24 +180,24 @@ describe("document find panels in editor windows", () => {
     await lumine.commands.dispatch(second.getElement(), "search-panel:show");
     const main = lumine.packages.getActivePackage("search-panel").mainModule;
     const remote = main.windowFinds.get(extra);
-    expect(main.findPanel.isVisible()).toBe(true);
-    expect(remote.panel.isVisible()).toBe(true);
-    expect(remote.view.element.ownerDocument).toBe(extra.getDocument());
+    assert.equal(main.findPanel.isVisible(), true);
+    assert.equal(remote.panel.isVisible(), true);
+    assert.equal(remote.view.element.ownerDocument, extra.getDocument());
     main.findView.search("alpha");
     remote.view.search("beta");
-    expect(main.findModel.getEditor()).toBe(first);
-    expect(remote.model.getEditor()).toBe(second);
-    expect(main.findOptions.findPattern).toBe("alpha");
-    expect(remote.options.findPattern).toBe("beta");
+    assert.equal(main.findModel.getEditor(), first);
+    assert.equal(remote.model.getEditor(), second);
+    assert.equal(main.findOptions.findPattern, "alpha");
+    assert.equal(remote.options.findPattern, "beta");
     await lumine.commands.dispatch(first.getElement(), "search-panel:find-next");
-    expect(first.getSelectedText()).toBe("alpha");
+    assert.equal(first.getSelectedText(), "alpha");
     await lumine.commands.dispatch(second.getElement(), "search-panel:find-next");
-    expect(second.getSelectedText()).toBe("beta");
-    const focus = spyOn(extra.getElement(), "focus").and.callThrough();
+    assert.equal(second.getSelectedText(), "beta");
+    const focus = t.mock.method(extra.getElement(), "focus");
     await lumine.commands.dispatch(remote.view.element, "window:focus-next-pane");
-    expect(focus).toHaveBeenCalled();
+    assert.ok(focus.mock.callCount() > 0);
     await workspace.attachWindow(extra);
-    expect(main.windowFinds.has(extra)).toBe(false);
+    assert.equal(main.windowFinds.has(extra), false);
   });
 
   it("checks the invoking window's current pattern instead of the main find field", async () => {
@@ -198,11 +211,11 @@ describe("document find panels in editor windows", () => {
     const main = lumine.packages.getActivePackage("search-panel").mainModule;
     const remote = main.windowFinds.get(extra);
     main.findView.findEditor.setText("main");
-    expect(lumine.commands.canDispatch(first.getElement(), "search-panel:find-next")).toBeTrue();
-    expect(lumine.commands.canDispatch(second.getElement(), "search-panel:find-next")).toBeFalse();
+    assert.equal(lumine.commands.canDispatch(first.getElement(), "search-panel:find-next"), true);
+    assert.equal(lumine.commands.canDispatch(second.getElement(), "search-panel:find-next"), false);
     remote.view.findEditor.setText("other");
     main.findView.findEditor.setText("");
-    expect(lumine.commands.canDispatch(first.getElement(), "search-panel:find-next")).toBeFalse();
-    expect(lumine.commands.canDispatch(second.getElement(), "search-panel:find-next")).toBeTrue();
+    assert.equal(lumine.commands.canDispatch(first.getElement(), "search-panel:find-next"), false);
+    assert.equal(lumine.commands.canDispatch(second.getElement(), "search-panel:find-next"), true);
   });
 });

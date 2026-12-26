@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const { CompositeDisposable, Emitter } = require("lumine");
 
 describe("search-panel marker layer", () => {
@@ -5,7 +7,7 @@ describe("search-panel marker layer", () => {
 
   // Minimal stand-in for the layer object a renderer passes to `initialize` and
   // `getItems` (see lib/layer.js in the marker package).
-  function makeLayer(targetEditor) {
+  function makeLayer(t, targetEditor) {
     const fake = {
       editor: targetEditor,
       props: provider,
@@ -13,7 +15,7 @@ describe("search-panel marker layer", () => {
       items: [],
       disposables: new CompositeDisposable(),
     };
-    fake.update = jasmine.createSpy("update").and.callFake(() => {
+    fake.update = t.mock.fn(() => {
       const items = provider.getItems(fake);
       if (items) {
         fake.items = items;
@@ -58,9 +60,9 @@ describe("search-panel marker layer", () => {
     service.emitter.emit("did-update");
   }
 
-  beforeEach(async () => {
+  beforeEach(async (t) => {
     workspaceElement = lumine.views.getView(lumine.workspace);
-    jasmine.attachToDOM(workspaceElement);
+    globalThis.attachToDOM(workspaceElement);
     // The window shares one config across specs, so the keys this suite touches
     // start from their schema defaults.
     lumine.config.unset("search-panel.marker.permanent");
@@ -77,7 +79,7 @@ describe("search-panel marker layer", () => {
     provider = mainModule.provideMarkerLayer();
     editor = await lumine.workspace.open();
     editor.setText(Array(50).fill("hello world").join("\n"));
-    layer = makeLayer(editor);
+    layer = makeLayer(t, editor);
     service = makeFakeService();
     consumerDisposable = mainModule.markerLayer.connect(service);
   });
@@ -88,14 +90,14 @@ describe("search-panel marker layer", () => {
   });
 
   it("activates and provides a marker layer descriptor", () => {
-    expect(lumine.packages.isPackageActive("search-panel")).toBe(true);
-    expect(provider.name).toBe("search-panel");
-    expect(typeof provider.description).toBe("string");
-    expect(provider.merge).toBe(true);
-    expect(provider.enabled).toBe("search-panel.marker.enabled");
-    expect(provider.threshold).toBe("search-panel.marker.threshold");
-    expect(typeof provider.initialize).toBe("function");
-    expect(typeof provider.getItems).toBe("function");
+    assert.equal(lumine.packages.isPackageActive("search-panel"), true);
+    assert.equal(provider.name, "search-panel");
+    assert.equal(typeof provider.description, "string");
+    assert.equal(provider.merge, true);
+    assert.equal(provider.enabled, "search-panel.marker.enabled");
+    assert.equal(provider.threshold, "search-panel.marker.threshold");
+    assert.equal(typeof provider.initialize, "function");
+    assert.equal(typeof provider.getItems, "function");
   });
 
   it("pushes search result markers of the active editor to the layer", () => {
@@ -110,8 +112,8 @@ describe("search-panel marker layer", () => {
       ],
     );
     emitUpdate();
-    expect(layer.update).toHaveBeenCalled();
-    expect(layer.items).toEqual([
+    assert.ok(layer.update.mock.callCount() > 0);
+    assert.deepEqual(layer.items, [
       { row: 2, end: 2 },
       { row: 10, end: 11 },
     ]);
@@ -121,7 +123,7 @@ describe("search-panel marker layer", () => {
     layer.disposables.dispose();
     // Consuming the service in the setup already pushed once; only calls
     // arriving after the detach are the regression.
-    layer.update.calls.reset();
+    layer.update.mock.resetCalls();
 
     markResults([
       [2, 0],
@@ -129,8 +131,8 @@ describe("search-panel marker layer", () => {
     ]);
     emitUpdate();
 
-    expect(layer.update).not.toHaveBeenCalled();
-    expect(mainModule.markerLayer.layers.has(editor)).toBe(false);
+    assert.equal(layer.update.mock.callCount(), 0);
+    assert.equal(mainModule.markerLayer.layers.has(editor), false);
   });
 
   it("returns raw ranges and leaves sorting and merging to the host", () => {
@@ -146,7 +148,7 @@ describe("search-panel marker layer", () => {
       ],
     );
     emitUpdate();
-    expect(layer.items).toEqual([
+    assert.deepEqual(layer.items, [
       { row: 20, end: 20 },
       { row: 3, end: 3 },
     ]);
@@ -161,11 +163,11 @@ describe("search-panel marker layer", () => {
 
     service.visible = true;
     emitUpdate();
-    expect(layer.items).toEqual([{ row: 2, end: 2 }]);
+    assert.deepEqual(layer.items, [{ row: 2, end: 2 }]);
 
     service.visible = false;
     service.emitter.emit("did-change-find-visibility");
-    expect(layer.items).toEqual([]);
+    assert.deepEqual(layer.items, []);
   });
 
   it("clears the markers in editors that are not active", async () => {
@@ -174,11 +176,11 @@ describe("search-panel marker layer", () => {
       [2, 5],
     ]);
     emitUpdate();
-    expect(layer.items.length).toBe(1);
+    assert.equal(layer.items.length, 1);
 
     await lumine.workspace.open();
     emitUpdate();
-    expect(layer.items).toEqual([]);
+    assert.deepEqual(layer.items, []);
   });
 
   it("clears the layers and stops updating once the consumer is disposed", () => {
@@ -187,14 +189,14 @@ describe("search-panel marker layer", () => {
       [2, 5],
     ]);
     emitUpdate();
-    expect(layer.items.length).toBe(1);
+    assert.equal(layer.items.length, 1);
 
     consumerDisposable.dispose();
-    expect(mainModule.markerLayer.service).toBeNull();
-    expect(layer.items).toEqual([]);
+    assert.equal(mainModule.markerLayer.service, null);
+    assert.deepEqual(layer.items, []);
 
-    layer.update.calls.reset();
+    layer.update.mock.resetCalls();
     service.emitter.emit("did-update");
-    expect(layer.update).not.toHaveBeenCalled();
+    assert.equal(layer.update.mock.callCount(), 0);
   });
 });

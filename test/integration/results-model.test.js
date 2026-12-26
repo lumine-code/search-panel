@@ -1,7 +1,9 @@
-const FindOptions = require("../lib/find-options");
-const ResultsModel = require("../lib/results-model");
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
+const FindOptions = require("../../lib/find-options");
+const ResultsModel = require("../../lib/results-model");
 const { Result } = ResultsModel;
-const { ResultRowGroup } = require("../lib/result-row");
+const { ResultRowGroup } = require("../../lib/result-row");
 
 describe("project search results", () => {
   describe("Result.create", () => {
@@ -22,9 +24,9 @@ describe("project search results", () => {
         ],
       });
 
-      expect(result.matchCount).toBe(1);
-      expect(result.matches.length).toBe(2);
-      expect(result.matches[0]).toEqual({
+      assert.equal(result.matchCount, 1);
+      assert.equal(result.matches.length, 2);
+      assert.deepEqual(result.matches[0], {
         matchText: "pha",
         lineText: "alpha",
         lineTextOffset: 0,
@@ -35,7 +37,7 @@ describe("project search results", () => {
         leadingContextLines: ["before"],
         trailingContextLines: [],
       });
-      expect(result.matches[1]).toEqual({
+      assert.deepEqual(result.matches[1], {
         matchText: "beta",
         lineText: "beta",
         lineTextOffset: 0,
@@ -63,12 +65,12 @@ describe("project search results", () => {
         ],
       });
 
-      expect(result.matchCount).toBe(1);
-      expect(result.matches.length).toBe(1);
-      expect(result.matches[0].matchText).toBe("");
-      expect(result.matches[0].lineText).toBe("");
-      expect(result.matches[0].leadingContextLines).toEqual([]);
-      expect(result.matches[0].trailingContextLines).toEqual([]);
+      assert.equal(result.matchCount, 1);
+      assert.equal(result.matches.length, 1);
+      assert.equal(result.matches[0].matchText, "");
+      assert.equal(result.matches[0].lineText, "");
+      assert.deepEqual(result.matches[0].leadingContextLines, []);
+      assert.deepEqual(result.matches[0].trailingContextLines, []);
     });
 
     it("uses occurrence counts in the model and result header instead of display fragments", () => {
@@ -94,33 +96,32 @@ describe("project search results", () => {
         trailingContextLineCount: 0,
       });
 
-      expect(result.matches.length).toBe(2);
-      expect(model.getMatchCount()).toBe(1);
-      expect(group.data.matchCount).toBe(1);
+      assert.equal(result.matches.length, 2);
+      assert.equal(model.getMatchCount(), 1);
+      assert.equal(group.data.matchCount, 1);
       model.destroy();
     });
   });
 
   describe("lifecycle", () => {
-    it("passes the default ignored-name and VCS policies to workspace scan", async () => {
+    it("passes the default ignored-name and VCS policies to workspace scan", async (t) => {
       const findOptions = new FindOptions();
       const model = new ResultsModel(findOptions);
       const scanPromise = Promise.resolve();
-      scanPromise.cancel = jasmine.createSpy("cancel");
-      const scan = spyOn(lumine.workspace, "scan").and.returnValue(scanPromise);
+      scanPromise.cancel = t.mock.fn();
+      const scanResult = scanPromise;
+      const scan = t.mock.method(lumine.workspace, "scan", () => scanResult);
       const originalIgnoredNames = lumine.config.get("search-panel.ignoredNames");
       lumine.config.set("search-panel.ignoredNames", ["generated"]);
 
       try {
         await model.search("needle", "", "");
 
-        expect(scan.calls.mostRecent().args[1]).toEqual(
-          jasmine.objectContaining({
-            ignoredNames: ["generated"],
-            useCoreIgnoredNames: true,
-            excludeVcsIgnoredPaths: findOptions.excludeVcsIgnoredPaths,
-          }),
-        );
+        assert.partialDeepStrictEqual(scan.mock.calls.at(-1).arguments[1], {
+          ignoredNames: ["generated"],
+          useCoreIgnoredNames: true,
+          excludeVcsIgnoredPaths: findOptions.excludeVcsIgnoredPaths,
+        });
       } finally {
         if (originalIgnoredNames === undefined) {
           lumine.config.unset("search-panel.ignoredNames");
@@ -131,27 +132,26 @@ describe("project search results", () => {
       }
     });
 
-    it("disables both ignored-name lists independently of VCS ignores", async () => {
+    it("disables both ignored-name lists independently of VCS ignores", async (t) => {
       const findOptions = new FindOptions();
       findOptions.set({ useCoreIgnoredNames: false, excludeVcsIgnoredPaths: true });
       const model = new ResultsModel(findOptions);
       const scanPromise = Promise.resolve();
-      scanPromise.cancel = jasmine.createSpy("cancel");
-      const scan = spyOn(lumine.workspace, "scan").and.returnValue(scanPromise);
+      scanPromise.cancel = t.mock.fn();
+      const scanResult2 = scanPromise;
+      const scan = t.mock.method(lumine.workspace, "scan", () => scanResult2);
 
       await model.search("needle", "", "");
 
-      expect(scan.calls.mostRecent().args[1]).toEqual(
-        jasmine.objectContaining({
-          ignoredNames: [],
-          useCoreIgnoredNames: false,
-          excludeVcsIgnoredPaths: true,
-        }),
-      );
+      assert.partialDeepStrictEqual(scan.mock.calls.at(-1).arguments[1], {
+        ignoredNames: [],
+        useCoreIgnoredNames: false,
+        excludeVcsIgnoredPaths: true,
+      });
       model.destroy();
     });
 
-    it("cancels an in-progress search without emitting after destruction", async () => {
+    it("cancels an in-progress search without emitting after destruction", async (t) => {
       const findOptions = new FindOptions();
       findOptions.set({ findPattern: "needle" });
       const model = new ResultsModel(findOptions);
@@ -159,12 +159,13 @@ describe("project search results", () => {
       const scanPromise = new Promise((resolve) => {
         resolveSearch = resolve;
       });
-      scanPromise.cancel = jasmine.createSpy("cancel").and.callFake(() => {
+      scanPromise.cancel = t.mock.fn(() => {
         resolveSearch("cancelled");
       });
-      spyOn(lumine.workspace, "scan").and.returnValue(scanPromise);
-      const didCancel = jasmine.createSpy("didCancel");
-      const didFinish = jasmine.createSpy("didFinish");
+      const scanResult3 = scanPromise;
+      t.mock.method(lumine.workspace, "scan", () => scanResult3);
+      const didCancel = t.mock.fn();
+      const didFinish = t.mock.fn();
       model.onDidCancelSearching(didCancel);
       model.onDidFinishSearching(didFinish);
 
@@ -172,12 +173,12 @@ describe("project search results", () => {
       model.destroy();
       await searchPromise;
 
-      expect(scanPromise.cancel).toHaveBeenCalledTimes(1);
-      expect(didCancel).not.toHaveBeenCalled();
-      expect(didFinish).not.toHaveBeenCalled();
+      assert.equal(scanPromise.cancel.mock.callCount(), 1);
+      assert.equal(didCancel.mock.callCount(), 0);
+      assert.equal(didFinish.mock.callCount(), 0);
 
       model.destroy();
-      expect(scanPromise.cancel).toHaveBeenCalledTimes(1);
+      assert.equal(scanPromise.cancel.mock.callCount(), 1);
     });
   });
 });

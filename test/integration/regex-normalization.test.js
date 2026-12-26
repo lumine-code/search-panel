@@ -1,12 +1,21 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("Native buffer regex normalization", () => {
   let main, service, editor;
 
-  beforeEach(async () => {
+  beforeEach(async (t) => {
     for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"])
-      spyOn(lumine.shell, method).and.returnValue(Promise.resolve());
-    spyOn(lumine.application, "openWindow").and.returnValue(Promise.resolve());
-    spyOn(lumine.notifications, "beep");
-    jasmine.attachToDOM(lumine.workspace.getElement());
+      t.mock.method(
+        lumine.shell,
+        method,
+        ((value) => () => {
+          return value;
+        })(Promise.resolve()),
+      );
+    const openWindowResult = Promise.resolve();
+    t.mock.method(lumine.application, "openWindow", () => openWindowResult);
+    t.mock.method(lumine.notifications, "beep", () => {});
+    globalThis.attachToDOM(lumine.workspace.getElement());
     await lumine.packages.activatePackage("language-regex");
     main = (await lumine.packages.activatePackage("search-panel")).mainModule;
     editor = await lumine.workspace.open();
@@ -33,13 +42,13 @@ describe("Native buffer regex normalization", () => {
   it("keeps newline character classes from matching a question mark", () => {
     editor.setText("one?two\nend");
     service.search("[\\n]");
-    expect(matchedText()).toEqual(["\n"]);
+    assert.deepEqual(matchedText(), ["\n"]);
   });
 
   it("preserves an escaped literal backslash followed by n", () => {
     editor.setText("literal\\n\nend");
     service.search("\\\\n");
-    expect(matchedText()).toEqual(["\\n"]);
+    assert.deepEqual(matchedText(), ["\\n"]);
   });
 
   it("uses selected Unicode text with a hyphen as a valid escaped regex", async () => {
@@ -49,31 +58,31 @@ describe("Native buffer regex normalization", () => {
       editor.getElement(),
       "search-panel:use-selection-as-find-pattern",
     );
-    expect(matchedText()).toEqual(["żółw-test"]);
-    expect(main.findView.refs.descriptionLabel.classList.contains("text-error")).toBe(false);
+    assert.deepEqual(matchedText(), ["żółw-test"]);
+    assert.equal(main.findView.refs.descriptionLabel.classList.contains("text-error"), false);
   });
 
   it("keeps ordinary newline matching", () => {
     editor.setText("one\ntwo\nend");
     service.search("\\n");
-    expect(matchedText()).toEqual(["\n", "\n"]);
+    assert.deepEqual(matchedText(), ["\n", "\n"]);
   });
 
   it("keeps ordinary newline matching across CRLF and LF", () => {
     editor.setText("one\r\ntwo\nend");
     service.search("\\n");
-    expect(matchedText()).toEqual(["\r\n", "\n"]);
+    assert.deepEqual(matchedText(), ["\r\n", "\n"]);
   });
 
   it("preserves explicitly requested CRLF matching", () => {
     editor.setText("one\r\ntwo\nend");
     service.search("\\r\\n");
-    expect(matchedText()).toEqual(["\r\n"]);
+    assert.deepEqual(matchedText(), ["\r\n"]);
   });
 
   it("keeps a newline quantifier applying to complete CRLF line endings", () => {
     editor.setText("one\r\n\r\nend");
     service.search("\\n+");
-    expect(matchedText()).toEqual(["\r\n\r\n"]);
+    assert.deepEqual(matchedText(), ["\r\n\r\n"]);
   });
 });

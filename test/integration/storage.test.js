@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -23,7 +25,6 @@ describe("search preference storage", () => {
   let main;
 
   beforeEach(async () => {
-    jasmine.useRealClock();
     main = (await lumine.packages.activatePackage("search-panel")).mainModule;
     await Promise.all([
       main.globalState.update("options", undefined),
@@ -37,19 +38,19 @@ describe("search preference storage", () => {
   });
 
   it("reads global options and project history only when the search runtime is needed", async () => {
-    expect(main.runtime).toBeNull();
+    assert.equal(main.runtime, null);
     await main.globalState.update("options", { useRegex: true });
     await main.workspaceState.update("patterns", { pathsPattern: "src/**" });
     await main.workspaceState.update("findHistory", ["first", "second"]);
-    expect(main.runtime).toBeNull();
+    assert.equal(main.runtime, null);
 
     main.ensureRuntime();
 
-    expect(main.findOptions.useRegex).toBe(true);
-    expect(main.findOptions.pathsPattern).toBe("src/**");
-    expect(main.findHistory.getLast()).toBe("second");
-    expect(main.workspaceState.get("options")).toBeUndefined();
-    expect(main.globalState.get("findHistory")).toBeUndefined();
+    assert.equal(main.findOptions.useRegex, true);
+    assert.equal(main.findOptions.pathsPattern, "src/**");
+    assert.equal(main.findHistory.getLast(), "second");
+    assert.equal(main.workspaceState.get("options"), undefined);
+    assert.equal(main.globalState.get("findHistory"), undefined);
   });
 
   it("retains searches and option changes across package generations", async () => {
@@ -65,9 +66,9 @@ describe("search preference storage", () => {
     main = (await lumine.packages.activatePackage("search-panel")).mainModule;
     main.ensureRuntime();
 
-    expect(main.findHistory.getLast()).toBe("needle");
-    expect(main.findOptions.caseSensitive).toBe(true);
-    expect(main.findOptions.pathsPattern).toBe("lib/**");
+    assert.equal(main.findHistory.getLast(), "needle");
+    assert.equal(main.findOptions.caseSensitive, true);
+    assert.equal(main.findOptions.pathsPattern, "lib/**");
   });
 
   it("updates live models when stored preferences change", async () => {
@@ -77,12 +78,12 @@ describe("search preference storage", () => {
     await main.globalState.update("options", { wholeWord: true });
     await main.workspaceState.update("findHistory", ["incoming"]);
 
-    expect(main.findOptions).toBe(options);
-    expect(main.findHistory).toBe(history);
-    expect(options.wholeWord).toBe(true);
-    expect(history.getLast()).toBe("incoming");
+    assert.equal(main.findOptions, options);
+    assert.equal(main.findHistory, history);
+    assert.equal(options.wholeWord, true);
+    assert.equal(history.getLast(), "incoming");
     await main.workspaceState.update("findHistory", undefined);
-    expect(history.length).toBe(0);
+    assert.ok(history.length === 0);
   });
 
   it("preserves history navigation when its own search is committed", async () => {
@@ -96,7 +97,7 @@ describe("search preference storage", () => {
 
       cycler.previous();
 
-      expect(buffer.getText()).toBe("first");
+      assert.equal(buffer.getText(), "first");
     } finally {
       cycler.dispose();
       buffer.destroy();
@@ -112,14 +113,20 @@ describe("search preference storage", () => {
       main.findOptions.set({ wholeWord: true });
       await conditionPromise(() => main.globalState.get("options", {}).wholeWord === true);
 
-      expect(changes.filter((change) => change.useRegex === false)).toEqual([]);
-      expect(changes.filter((change) => change.wholeWord === false)).toEqual([]);
+      assert.deepEqual(
+        changes.filter((change) => change.useRegex === false),
+        [],
+      );
+      assert.deepEqual(
+        changes.filter((change) => change.wholeWord === false),
+        [],
+      );
     } finally {
       subscription.dispose();
     }
   });
 
-  it("updates the existing project fields when stored patterns change", async () => {
+  it("updates the existing project fields when stored patterns change", async (t) => {
     main.ensureRuntime();
     main.createProjectFindView();
     const view = main.projectFindView;
@@ -129,18 +136,18 @@ describe("search preference storage", () => {
       [0, 8],
     ]);
     const selection = view.findEditor.getSelectedBufferRange();
-    const mutate = spyOn(main.workspaceState, "mutate").and.callThrough();
+    const mutate = t.mock.method(main.workspaceState, "mutate");
     await main.workspaceState.update("patterns", {
       replacePattern: "restored replacement",
       pathsPattern: "lib/**",
     });
 
-    expect(main.projectFindView).toBe(view);
-    expect(view.replaceEditor.getText()).toBe("restored replacement");
-    expect(view.pathsEditor.getText()).toBe("lib/**");
-    expect(view.findEditor.getText()).toBe("query being edited");
-    expect(view.findEditor.getSelectedBufferRange()).toEqual(selection);
-    expect(mutate).not.toHaveBeenCalled();
+    assert.equal(main.projectFindView, view);
+    assert.equal(view.replaceEditor.getText(), "restored replacement");
+    assert.equal(view.pathsEditor.getText(), "lib/**");
+    assert.equal(view.findEditor.getText(), "query being edited");
+    assert.deepEqual(view.findEditor.getSelectedBufferRange(), selection);
+    assert.equal(mutate.mock.callCount(), 0);
   });
 
   it("captures edits from search fields without waiting for a search or debounce", async () => {
@@ -150,7 +157,7 @@ describe("search preference storage", () => {
     main.projectFindView.pathsEditor.setText("src/**");
     await main.workspaceState.update("findHistory", ["flush pending writes"]);
 
-    expect(main.workspaceState.get("patterns")).toEqual({
+    assert.deepEqual(main.workspaceState.get("patterns"), {
       replacePattern: "replacement",
       pathsPattern: "src/**",
     });
@@ -174,9 +181,9 @@ describe("search preference storage", () => {
 
       lumine.project.setPaths([second]);
 
-      expect(view.replaceEditor.getText()).toBe("");
-      expect(view.pathsEditor.getText()).toBe("");
-      expect(main.findHistory.items).toEqual([]);
+      assert.equal(view.replaceEditor.getText(), "");
+      assert.equal(view.pathsEditor.getText(), "");
+      assert.deepEqual(main.findHistory.items, []);
       view.replaceEditor.setText("second replacement");
       view.pathsEditor.setText("second/**");
       const incoming = main.findHistory.add("second search");
@@ -184,13 +191,13 @@ describe("search preference storage", () => {
       await incoming;
       await main.workspaceState.update("flush", true);
 
-      expect(view.replaceEditor.getText()).toBe("second replacement");
-      expect(view.pathsEditor.getText()).toBe("second/**");
-      expect(main.findHistory.items).toEqual(["second search"]);
+      assert.equal(view.replaceEditor.getText(), "second replacement");
+      assert.equal(view.pathsEditor.getText(), "second/**");
+      assert.deepEqual(main.findHistory.items, ["second search"]);
       lumine.project.setPaths([first]);
-      expect(view.replaceEditor.getText()).toBe("first replacement");
-      expect(view.pathsEditor.getText()).toBe("first/**");
-      expect(main.findHistory.items).toEqual(["first search"]);
+      assert.equal(view.replaceEditor.getText(), "first replacement");
+      assert.equal(view.pathsEditor.getText(), "first/**");
+      assert.deepEqual(main.findHistory.items, ["first search"]);
     } finally {
       lumine.project.setPaths(originalPaths);
       await lumine.fileWatchClient.settlePendingTeardown();
@@ -213,8 +220,8 @@ describe("search preference storage", () => {
       await main.workspaceState.update("flush", true);
 
       cycler.previous();
-      expect(buffer.getText()).toBe("first");
-      expect(changes).toEqual([{ useRegex: true }, { useRegex: false }]);
+      assert.equal(buffer.getText(), "first");
+      assert.deepEqual(changes, [{ useRegex: true }, { useRegex: false }]);
     } finally {
       subscription.dispose();
       cycler.dispose();
@@ -230,23 +237,23 @@ describe("search preference storage", () => {
     main.createFindView();
     main.findView.findEditor.setText("one.");
     main.findView.search();
-    expect(main.activeTarget.getResultCount()).toBe(0);
+    assert.ok(main.activeTarget.getResultCount() === 0);
 
     await main.globalState.update("options", { useRegex: true });
 
-    expect(main.findOptions.useRegex).toBe(true);
-    expect(main.activeTarget.getResultCount()).toBe(1);
+    assert.equal(main.findOptions.useRegex, true);
+    assert.equal(main.activeTarget.getResultCount(), 1);
   });
 
-  it("cancels the outgoing project scan and ignores its late results", async () => {
+  it("cancels the outgoing project scan and ignores its late results", async (t) => {
     main.ensureRuntime();
     const originalPaths = lumine.project.getPaths();
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "lumine-search-scan-"));
     let report;
     let finish;
     const scan = new Promise((resolve) => (finish = resolve));
-    scan.cancel = jasmine.createSpy("cancel scan");
-    const scans = spyOn(lumine.workspace, "scan").and.callFake((_regex, _options, callback) => {
+    scan.cancel = t.mock.fn();
+    const scans = t.mock.method(lumine.workspace, "scan", (_regex, _options, callback) => {
       report = callback;
       return scan;
     });
@@ -269,10 +276,10 @@ describe("search preference storage", () => {
       finish();
       await search;
 
-      expect(scan.cancel).toHaveBeenCalled();
-      expect(main.resultsModel.getPathCount()).toBe(0);
+      assert.ok(scan.cancel.mock.callCount() > 0);
+      assert.ok(main.resultsModel.getPathCount() === 0);
       await main.resultsModel.search("needle", "", "", { onlyRunIfChanged: true });
-      expect(scans).toHaveBeenCalledTimes(2);
+      assert.equal(scans.mock.callCount(), 2);
     } finally {
       finish();
       lumine.project.setPaths(originalPaths);
@@ -280,16 +287,17 @@ describe("search preference storage", () => {
     }
   });
 
-  it("does not start a search in the next project when an outgoing replacement finishes", async () => {
+  it("does not start a search in the next project when an outgoing replacement finishes", async (t) => {
     main.ensureRuntime();
     const originalPaths = lumine.project.getPaths();
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "lumine-search-replace-"));
     const scan = Object.assign(Promise.resolve(), { cancel() {} });
-    const scans = spyOn(lumine.workspace, "scan").and.returnValue(scan);
+    const scanResult = scan;
+    const scans = t.mock.method(lumine.workspace, "scan", () => scanResult);
     let report;
     let finish;
     const replacement = new Promise((resolve) => (finish = resolve));
-    spyOn(lumine.workspace, "replaceSearchResults").and.callFake((_text, _results, callback) => {
+    t.mock.method(lumine.workspace, "replaceSearchResults", (_text, _results, callback) => {
       report = callback;
       return replacement;
     });
@@ -301,8 +309,8 @@ describe("search preference storage", () => {
       finish();
       await operation;
 
-      expect(scans).toHaveBeenCalledTimes(1);
-      expect(main.resultsModel.replacementCount).toBeNull();
+      assert.equal(scans.mock.callCount(), 1);
+      assert.equal(main.resultsModel.replacementCount, null);
     } finally {
       finish();
       lumine.project.setPaths(originalPaths);

@@ -1,6 +1,9 @@
-const { EditorSearchTarget, AdapterSearchTarget } = require("../lib/search-target");
-const BufferSearch = require("../lib/buffer-search");
-const FindOptions = require("../lib/find-options");
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
+const { EditorSearchTarget, AdapterSearchTarget } = require("../../lib/search-target");
+const BufferSearch = require("../../lib/buffer-search");
+const FindOptions = require("../../lib/find-options");
 
 describe("buffer result navigation scrolling", () => {
   let editor, model, target, subscription, scrollRequests;
@@ -26,40 +29,49 @@ describe("buffer result navigation scrolling", () => {
   it("uses live shared zone settings for explicit next and previous results", () => {
     lumine.config.set("editor.scrollZone", [15, 65]);
     target.selectNext();
-    expect(editor.getSelectedBufferRange().serialize()).toEqual([
+    assert.deepEqual(editor.getSelectedBufferRange().serialize(), [
       [2, 0],
       [2, 3],
     ]);
-    expect(scrollRequests.map((request) => request.options.mode)).toEqual([[15, 65]]);
+    assert.deepEqual(
+      scrollRequests.map((request) => request.options.mode),
+      [[15, 65]],
+    );
 
     lumine.config.set("editor.scrollZone", [30]);
     target.selectPrevious();
-    expect(editor.getSelectedBufferRange().start.row).toBe(0);
-    expect(scrollRequests.at(-1).options.mode).toEqual([30, 30]);
+    assert.ok(editor.getSelectedBufferRange().start.row === 0);
+    assert.deepEqual(scrollRequests.at(-1).options.mode, [30, 30]);
   });
 
   it("reveals a live search result with nearest visibility", () => {
     lumine.config.set("editor.scrollZone", [25]);
     target.selectFirstFromCursor({ mode: "nearest" });
-    expect(editor.getSelectedText()).toBe("one");
-    expect(scrollRequests.map((request) => request.options.mode)).toEqual([[0, 100]]);
+    assert.equal(editor.getSelectedText(), "one");
+    assert.deepEqual(
+      scrollRequests.map((request) => request.options.mode),
+      [[0, 100]],
+    );
   });
 
   it("selects all results while revealing one destination once", () => {
     lumine.config.set("editor.scrollZone", [10, 70]);
     target.selectAll();
-    expect(editor.getSelectedBufferRanges().length).toBe(2);
-    expect(scrollRequests.map((request) => request.options.mode)).toEqual([[10, 70]]);
+    assert.equal(editor.getSelectedBufferRanges().length, 2);
+    assert.deepEqual(
+      scrollRequests.map((request) => request.options.mode),
+      [[10, 70]],
+    );
   });
 
-  it("keeps unscoped navigation and selection checks free of range snapshots", () => {
-    const read = spyOn(editor, "getSelectedBufferRanges").and.callThrough();
+  it("keeps unscoped navigation and selection checks free of range snapshots", (t) => {
+    const read = t.mock.method(editor, "getSelectedBufferRanges");
     target.selectNext();
     editor.addCursorAtBufferPosition([1, 0]);
-    expect(target.isSelectionEmpty()).toBeFalse();
-    expect(target.hasSelectionMatchingResult()).toBeTrue();
-    expect(read).not.toHaveBeenCalled();
-    expect(model.resultSelections).toBeNull();
+    assert.equal(target.isSelectionEmpty(), false);
+    assert.equal(target.hasSelectionMatchingResult(), true);
+    assert.equal(read.mock.callCount(), 0);
+    assert.equal(model.resultSelections, null);
   });
 
   it("leaves selection state to the adapter for non-editor searches", () => {
@@ -67,8 +79,8 @@ describe("buffer result navigation scrolling", () => {
       { isSelectionEmpty: () => false, hasSelectionMatchingResult: () => true },
       new FindOptions(),
     );
-    expect(target.isSelectionEmpty()).toBeFalse();
-    expect(target.hasSelectionMatchingResult()).toBeTrue();
+    assert.equal(target.isSelectionEmpty(), false);
+    assert.equal(target.hasSelectionMatchingResult(), true);
   });
 
   it("preserves navigation modes through a custom adapter and its live-search fallback", () => {
@@ -83,16 +95,16 @@ describe("buffer result navigation scrolling", () => {
     lumine.config.set("editor.scrollZone", [15, 65]);
 
     adapterTarget.selectFirstFromCursor({ mode: "nearest" });
-    expect(editor.getSelectedBufferRange().start.row).toBe(2);
-    expect(scrollRequests.at(-1).options.mode).toEqual([0, 100]);
+    assert.equal(editor.getSelectedBufferRange().start.row, 2);
+    assert.deepEqual(scrollRequests.at(-1).options.mode, [0, 100]);
 
     adapterTarget.selectPrevious({ mode: "zone" });
-    expect(editor.getSelectedBufferRange().start.row).toBe(0);
-    expect(scrollRequests.at(-1).options.mode).toEqual([15, 65]);
+    assert.ok(editor.getSelectedBufferRange().start.row === 0);
+    assert.deepEqual(scrollRequests.at(-1).options.mode, [15, 65]);
 
     adapterTarget.selectAll({ mode: "zone" });
-    expect(editor.getSelectedBufferRanges().length).toBe(2);
-    expect(scrollRequests.at(-1).options.mode).toEqual([15, 65]);
+    assert.equal(editor.getSelectedBufferRanges().length, 2);
+    assert.deepEqual(scrollRequests.at(-1).options.mode, [15, 65]);
   });
   it("supports asynchronous adapters and counts beyond array-length limits", async () => {
     let update;
@@ -116,14 +128,20 @@ describe("buffer result navigation scrolling", () => {
       seen = count;
     });
     update();
-    expect(seen).toBe(2 ** 33);
-    expect(adapterTarget.isPending()).toBe(true);
-    expect(await adapterTarget.selectNext()).toEqual({ found: true, wrapped: null });
+    assert.equal(seen, 2 ** 33);
+    assert.equal(adapterTarget.isPending(), true);
+    assert.deepEqual(await adapterTarget.selectNext(), { found: true, wrapped: null });
     let reported;
     adapterTarget.onDidError((error) => {
       reported = error;
     });
-    await expectAsync(adapterTarget.replaceAll("x")).toBeRejectedWith(failure);
-    expect(reported).toBe(failure);
+    await assert.rejects(
+      adapterTarget.replaceAll("x"),
+      (
+        (expected) => (error) =>
+          isDeepStrictEqual(error, expected)
+      )(failure),
+    );
+    assert.equal(reported, failure);
   });
 });

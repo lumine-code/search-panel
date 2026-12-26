@@ -1,3 +1,6 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
@@ -10,10 +13,10 @@ describe("Project search result publication boundaries", () => {
     const promise = new Promise((done) => (resolve = done));
     return { promise, resolve };
   };
-  beforeEach(async () => {
+  beforeEach(async (t) => {
     for (const name of ["openPath", "openExternal", "openApplication", "showItemInFolder"])
-      spyOn(lumine.shell, name).and.resolveTo();
-    spyOn(lumine.application, "openWindow").and.resolveTo();
+      t.mock.method(lumine.shell, name, async () => {});
+    t.mock.method(lumine.application, "openWindow", async () => {});
     await lumine.packages.activatePackage("language-regex");
     originalPaths = lumine.project.getPaths();
     directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "project-results-")));
@@ -28,7 +31,7 @@ describe("Project search result publication boundaries", () => {
     view.model.getFindOptions().set({ useRegex: false });
     pending = [];
     openedEditors = new Set();
-    jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
+    globalThis.attachToDOM(lumine.views.getView(lumine.workspace));
   });
   afterEach(async () => {
     for (const operation of pending) operation.resolve();
@@ -59,10 +62,10 @@ describe("Project search result publication boundaries", () => {
       retryDelay: 50,
     });
   });
-  it("keeps the newer real scan when queued callbacks and completion from the old scan arrive", async () => {
+  it("keeps the newer real scan when queued callbacks and completion from the old scan arrive", async (t) => {
     const scan = lumine.workspace.scan.bind(lumine.workspace);
     const calls = [];
-    spyOn(lumine.workspace, "scan").and.callFake((regex, options, callback) => {
+    t.mock.method(lumine.workspace, "scan", (regex, options, callback) => {
       const completed = deferred(),
         gate = deferred(),
         queued = [];
@@ -91,45 +94,46 @@ describe("Project search result publication boundaries", () => {
     await calls[1].completed.promise;
     calls[0].gate.resolve();
     await first;
-    expect(view.model.getPaths()).toEqual([]);
-    expect(view.model.inProgressSearchPromise).toBe(calls[1].promise);
+    assert.deepEqual(view.model.getPaths(), []);
+    assert.equal(view.model.inProgressSearchPromise, calls[1].promise);
     calls[1].gate.resolve();
     await second;
-    expect(view.model.getPaths()).toEqual([b]);
+    assert.deepEqual(view.model.getPaths(), [b]);
   });
 
-  it("reruns the latest confirmation when case sensitivity changes while the results pane opens", async () => {
+  it("reruns the latest confirmation when case sensitivity changes while the results pane opens", async (t) => {
     view.findEditor.setText("alpha");
     view.pathsEditor.setText("a.txt");
     view.model.getFindOptions().set({ caseSensitive: false });
     await view.confirm();
-    expect(view.model.getMatchCount()).toBe(1);
+    assert.equal(view.model.getMatchCount(), 1);
 
     const opening = deferred();
     pending.push(opening);
-    const show = spyOn(view, "showResultPane").and.returnValue(opening.promise);
-    const scan = spyOn(lumine.workspace, "scan").and.callThrough();
+    const showResultPaneResult = opening.promise;
+    const show = t.mock.method(view, "showResultPane", () => showResultPaneResult);
+    const scan = t.mock.method(lumine.workspace, "scan");
     view.toggleCaseOption();
     const confirm = view.confirm();
-    expect(show).toHaveBeenCalledTimes(2);
+    assert.equal(show.mock.callCount(), 2);
     opening.resolve();
     await confirm;
 
-    expect(view.model.getFindOptions().caseSensitive).toBeTrue();
-    expect(scan).toHaveBeenCalledTimes(1);
-    expect(view.model.getMatchCount()).toBe(0);
+    assert.equal(view.model.getFindOptions().caseSensitive, true);
+    assert.equal(scan.mock.callCount(), 1);
+    assert.ok(view.model.getMatchCount() === 0);
 
     await view.confirm();
-    expect(scan).toHaveBeenCalledTimes(1);
+    assert.equal(scan.mock.callCount(), 1);
   });
 
-  it("uses the current row count to append expanded and collapsed file results in stream order", async () => {
+  it("uses the current row count to append expanded and collapsed file results in stream order", async (t) => {
     fs.writeFileSync(b, "Alpha\n");
     view.findEditor.setText("Alpha");
     const pane = await view.showResultPane();
     const results = pane.refs.resultsView;
     pane.collapseAllResults();
-    const countEarlierRows = spyOn(results, "getRowCountBefore").and.callThrough();
+    const countEarlierRows = t.mock.method(results, "getRowCountBefore");
     const subscription = view.model.onDidAddResult(() => {
       if (view.model.getPathCount() === 1) results.expandResult();
     });
@@ -138,61 +142,63 @@ describe("Project search result publication boundaries", () => {
       await view.confirm();
 
       const [first, second] = view.model.getPaths();
-      expect([first, second].sort()).toEqual([a, b]);
-      expect(results.rowGroupLengths).toEqual([2, 1]);
-      expect(results.resultRows.map((row) => row.group.result.filePath)).toEqual([
-        first,
-        first,
-        second,
-      ]);
-      expect(countEarlierRows.calls.allArgs()).toEqual([[0]]);
+      assert.deepEqual([first, second].sort(), [a, b]);
+      assert.deepEqual(results.rowGroupLengths, [2, 1]);
+      assert.deepEqual(
+        results.resultRows.map((row) => row.group.result.filePath),
+        [first, first, second],
+      );
+      assert.deepEqual(
+        countEarlierRows.mock.calls.map((call) => call.arguments),
+        [[0]],
+      );
     } finally {
       subscription.dispose();
     }
   });
 
-  it("keeps project-field subscriptions alive after preserving an actual results tab", async () => {
+  it("keeps project-field subscriptions alive after preserving an actual results tab", async (t) => {
     view.findEditor.setText("Alpha");
     view.pathsEditor.setText("a.txt");
     await view.search({});
     const pane = await view.showResultPane();
     await pane.dontOverrideTab();
-    const publish = spyOn(view, "generateResultsMessage").and.callThrough();
+    const publish = t.mock.method(view, "generateResultsMessage");
     view.findEditor.setText("Beta");
     view.pathsEditor.setText("b.txt");
     await view.search({});
-    expect(publish).toHaveBeenCalled();
-    expect(pane.model.getPaths()).toEqual([a]);
-    expect(view.model.getPaths()).toEqual([b]);
+    assert.ok(publish.mock.callCount() > 0);
+    assert.deepEqual(pane.model.getPaths(), [a]);
+    assert.deepEqual(view.model.getPaths(), [b]);
     const options = view.model.getFindOptions();
-    const update = spyOn(view, "updateOptionViews").and.callThrough();
+    const update = t.mock.method(view, "updateOptionViews");
     await view.destroy();
     options.set({ caseSensitive: !options.caseSensitive });
-    expect(update).not.toHaveBeenCalled();
+    assert.equal(update.mock.callCount(), 0);
   });
-  it("disconnects its real native results observer when the Core pane closes", async () => {
+  it("disconnects its real native results observer when the Core pane closes", async (t) => {
     const NativeObserver = window.ResizeObserver;
     const observers = [];
-    spyOn(window, "ResizeObserver").and.callFake(function (callback) {
+    t.mock.method(window, "ResizeObserver", function (callback) {
       const observer = new NativeObserver(callback);
-      spyOn(observer, "disconnect").and.callThrough();
+      t.mock.method(observer, "disconnect");
       observers.push(observer);
       return observer;
     });
     const item = await view.showResultPane();
     const pane = lumine.workspace.paneForItem(item);
-    expect(observers.length).toBeGreaterThan(0);
+    assert.ok(observers.length > 0);
     await pane.destroyItem(item, true);
     await item.destruction;
-    for (const observer of observers) expect(observer.disconnect).toHaveBeenCalled();
+    for (const observer of observers) assert.ok(observer.disconnect.mock.callCount() > 0);
   });
   it("renders a real invalid regex error as text", async () => {
     view.model.getFindOptions().set({ useRegex: true });
     view.findEditor.setText("<b>x</b>[");
     await view.search({});
-    expect(view.refs.descriptionLabel.classList.contains("text-error")).toBe(true);
-    expect(view.refs.descriptionLabel.querySelector("b")).toBeNull();
-    expect(view.refs.descriptionLabel.textContent).toContain("<b>x</b>");
+    assert.equal(view.refs.descriptionLabel.classList.contains("text-error"), true);
+    assert.equal(view.refs.descriptionLabel.querySelector("b"), null);
+    assert.ok(view.refs.descriptionLabel.textContent.includes("<b>x</b>"));
   });
   async function selectedMatch() {
     fs.writeFileSync(a, "first\nsecond\nAlpha\nlast\n");
@@ -202,11 +208,11 @@ describe("Project search result publication boundaries", () => {
     const pane = await view.showResultPane();
     const results = pane.refs.resultsView;
     results.selectedRowIndex = results.resultRows.findIndex((row) => row.data.matches?.length);
-    expect(results.selectedRowIndex).toBeGreaterThan(-1);
+    assert.ok(results.selectedRowIndex > -1);
     return { pane, results };
   }
   for (const method of ["confirmResult", "openInNewTab"]) {
-    it(`reveals the actual match row through ${method}`, async () => {
+    it(`reveals the actual match row through ${method}`, async (t) => {
       const { results } = await selectedMatch();
       const editor = await lumine.workspace.open(a);
       openedEditors.add(editor);
@@ -214,10 +220,10 @@ describe("Project search result publication boundaries", () => {
         [0, 0],
         [3, 0],
       ]);
-      const unfold = spyOn(editor, "unfoldBufferRow").and.callThrough();
+      const unfold = t.mock.method(editor, "unfoldBufferRow");
       await results[method]();
-      expect(unfold).toHaveBeenCalledWith(2);
-      expect(editor.getSelectedText()).toBe("Alpha");
+      assert.ok(unfold.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [2])));
+      assert.equal(editor.getSelectedText(), "Alpha");
     });
 
     it(`opens a new result in the detached results window through ${method}`, async () => {
@@ -233,8 +239,8 @@ describe("Project search result publication boundaries", () => {
       const destination = workspace.paneForURI(a);
       const editor = destination?.itemForURI(a);
       if (editor) openedEditors.add(editor);
-      expect(destination?.getContainer().getWindow()).toBe(auxiliary);
-      expect(editor?.getSelectedText()).toBe("Alpha");
+      assert.equal(destination?.getContainer().getWindow(), auxiliary);
+      assert.equal(editor?.getSelectedText(), "Alpha");
     });
   }
 
@@ -251,8 +257,8 @@ describe("Project search result publication boundaries", () => {
 
     const editor = sibling.itemForURI(a);
     if (editor) openedEditors.add(editor);
-    expect(auxiliary.getEditorContainer().getPanes().length).toBe(2);
-    expect(editor?.getSelectedText()).toBe("Alpha");
+    assert.equal(auxiliary.getEditorContainer().getPanes().length, 2);
+    assert.equal(editor?.getSelectedText(), "Alpha");
   });
 
   for (const method of ["confirmResult", "openInNewTab"]) {
@@ -272,7 +278,7 @@ describe("Project search result publication boundaries", () => {
         pending: method === "openInNewTab",
       });
       openedEditors.add(local);
-      expect(local).not.toBe(remote);
+      assert.notEqual(local, remote);
       const remoteSelection = remote.getSelectedBufferRange();
       lumine.config.set("search-panel.projectSearchResultsPaneSplitDirection", "right");
       mainPane.activate();
@@ -280,12 +286,17 @@ describe("Project search result publication boundaries", () => {
       if (method === "confirmResult") await results.confirmResult({ pending: true });
       else await results.openInNewTab();
 
-      expect(auxiliary.getEditorContainer().getActivePane()).toBe(sibling);
-      expect(sibling.getActiveItem()).toBe(local);
-      expect(auxiliary.getEditorContainer().getPanes()).toHaveSize(2);
-      expect(local.getSelectedText()).toBe("Alpha");
-      expect(sibling.getPendingItem()).toBeNull();
-      expect(remote.getSelectedBufferRange().isEqual(remoteSelection)).toBe(true);
+      assert.equal(auxiliary.getEditorContainer().getActivePane(), sibling);
+      assert.equal(sibling.getActiveItem(), local);
+      assert.equal(
+        ((item) => item.size ?? item.length ?? Object.keys(item).length)(
+          auxiliary.getEditorContainer().getPanes(),
+        ),
+        2,
+      );
+      assert.equal(local.getSelectedText(), "Alpha");
+      assert.equal(sibling.getPendingItem(), null);
+      assert.equal(remote.getSelectedBufferRange().isEqual(remoteSelection), true);
     });
   }
 
@@ -305,23 +316,23 @@ describe("Project search result publication boundaries", () => {
 
     const local = source.itemForURI(a);
     if (local) openedEditors.add(local);
-    expect(local?.getSelectedText()).toBe("Alpha");
-    expect(source.getActiveItem()).toBe(item);
-    expect(source.getPendingItem()).toBeNull();
-    expect(remote.getSelectedBufferRange().isEqual(remoteSelection)).toBe(true);
+    assert.equal(local?.getSelectedText(), "Alpha");
+    assert.equal(source.getActiveItem(), item);
+    assert.equal(source.getPendingItem(), null);
+    assert.equal(remote.getSelectedBufferRange().isEqual(remoteSelection), true);
   });
 
-  it("keeps a newer active tab and skips match selection while the result opener resolves", async () => {
+  it("keeps a newer active tab and skips match selection while the result opener resolves", async (t) => {
     lumine.config.set("search-panel.projectSearchResultsPaneSplitDirection", "none");
     const { pane: item, results } = await selectedMatch();
     const workspace = lumine.workspace;
     const pane = workspace.paneForItem(item);
     const alternative = workspace.buildTextEditor();
     const target = workspace.buildTextEditor({ buffer: await TextBuffer.load(a) });
-    const selecting = spyOn(target, "setSelectedBufferRange").and.callThrough();
+    const selecting = t.mock.method(target, "setSelectedBufferRange");
     openedEditors.add(alternative).add(target);
     pane.addItem(alternative);
-    expect(pane.getActiveItem()).toBe(item);
+    assert.equal(pane.getActiveItem(), item);
     const entered = deferred();
     const opening = deferred();
     const registration = workspace.addPathOpener({
@@ -333,7 +344,7 @@ describe("Project search result publication boundaries", () => {
         return opening.promise;
       },
     });
-    const open = spyOn(workspace, "open").and.callThrough();
+    const open = t.mock.method(workspace, "open");
     const confirmation = results.confirmResult({ pending: true });
     try {
       await Promise.race([
@@ -342,17 +353,17 @@ describe("Project search result publication boundaries", () => {
           throw new Error("Confirming the match did not enter the delayed opener.");
         }),
       ]);
-      const { activation } = open.calls.mostRecent().args[1];
-      expect(activation.isCurrent()).toBe(true);
+      const { activation } = open.mock.calls.at(-1).arguments[1];
+      assert.equal(activation.isCurrent(), true);
       pane.activateItem(alternative);
-      expect(activation.isCurrent()).toBe(false);
+      assert.equal(activation.isCurrent(), false);
       opening.resolve(target);
       await confirmation;
 
-      expect(workspace.paneForItem(target)).toBeUndefined();
-      expect(pane.getActiveItem()).toBe(alternative);
-      expect(pane.getPendingItem()).toBeNull();
-      expect(selecting).not.toHaveBeenCalled();
+      assert.equal(workspace.paneForItem(target), undefined);
+      assert.equal(pane.getActiveItem(), alternative);
+      assert.equal(pane.getPendingItem(), null);
+      assert.equal(selecting.mock.callCount(), 0);
     } finally {
       opening.resolve(target);
       await Promise.allSettled([confirmation]);
@@ -360,28 +371,29 @@ describe("Project search result publication boundaries", () => {
     }
   });
 
-  it("cancels a held open when its results pane switches models", async () => {
+  it("cancels a held open when its results pane switches models", async (t) => {
     const { pane: item, results } = await selectedMatch();
     const target = await lumine.workspace.open(a);
     openedEditors.add(target);
     const gate = deferred();
-    const open = spyOn(lumine.workspace, "open").and.returnValue(gate.promise);
-    const selecting = spyOn(target, "setSelectedBufferRange").and.callThrough();
+    const openResult = gate.promise;
+    const open = t.mock.method(lumine.workspace, "open", () => openResult);
+    const selecting = t.mock.method(target, "setSelectedBufferRange");
     const navigating = results.confirmResult();
     try {
-      const signal = open.calls.mostRecent()?.args[1]?.signal;
-      expect(signal?.aborted).toBe(false);
+      const signal = open.mock.calls.at(-1)?.arguments[1]?.signal;
+      assert.equal(signal?.aborted, false);
       await item.setModel(main.createResultsModel(main.findOptions));
-      expect(signal?.aborted).toBe(true);
+      assert.equal(signal?.aborted, true);
     } finally {
       gate.resolve(target);
       await navigating;
     }
 
-    expect(selecting).not.toHaveBeenCalled();
+    assert.equal(selecting.mock.callCount(), 0);
   });
 
-  it("cancels a held open when its results pane leaves the invoking window", async () => {
+  it("cancels a held open when its results pane leaves the invoking window", async (t) => {
     const { pane: item, results } = await selectedMatch();
     const workspace = lumine.workspace;
     const source = workspace.paneForItem(item);
@@ -389,29 +401,29 @@ describe("Project search result publication boundaries", () => {
     openedEditors.add(target);
     const gate = deferred();
     const realOpen = workspace.open.bind(workspace);
-    const open = spyOn(workspace, "open").and.callFake((uri, options) =>
+    const open = t.mock.method(workspace, "open", (uri, options) =>
       uri === a ? gate.promise : realOpen(uri, options),
     );
-    const selecting = spyOn(target, "setSelectedBufferRange").and.callThrough();
+    const selecting = t.mock.method(target, "setSelectedBufferRange");
     const navigating = results.confirmResult();
     try {
-      const signal = open.calls.mostRecent()?.args[1]?.signal;
-      expect(signal?.aborted).toBe(false);
+      const signal = open.mock.calls.at(-1)?.arguments[1]?.signal;
+      assert.equal(signal?.aborted, false);
       const auxiliary = await workspace.openEditorWindow({ show: false });
       await workspace.movePaneItem(item, {
         targetPane: auxiliary.getEditorContainer().getActivePane(),
       });
-      expect(workspace.paneForItem(item)).not.toBe(source);
-      expect(signal?.aborted).toBe(true);
+      assert.notEqual(workspace.paneForItem(item), source);
+      assert.equal(signal?.aborted, true);
     } finally {
       gate.resolve(target);
       await navigating;
     }
 
-    expect(selecting).not.toHaveBeenCalled();
+    assert.equal(selecting.mock.callCount(), 0);
   });
 
-  it("does not move selection after a retired result's actual open completes", async () => {
+  it("does not move selection after a retired result's actual open completes", async (t) => {
     const { pane, results } = await selectedMatch();
     const target = await lumine.workspace.open(a);
     openedEditors.add(target);
@@ -423,7 +435,7 @@ describe("Project search result publication boundaries", () => {
     const arrived = deferred(),
       gate = deferred();
     pending.push(gate);
-    spyOn(lumine.workspace, "open").and.callFake(async (...args) => {
+    t.mock.method(lumine.workspace, "open", async (...args) => {
       const item = await open(...args);
       if (args[0] === a) {
         arrived.resolve();
@@ -440,10 +452,10 @@ describe("Project search result publication boundaries", () => {
       gate.resolve();
       await navigating;
     }
-    expect(target.getSelectedBufferRange().serialize()).toEqual([
+    assert.deepEqual(target.getSelectedBufferRange().serialize(), [
       [0, 0],
       [0, 0],
     ]);
-    expect(target.isDestroyed()).toBe(false);
+    assert.equal(target.isDestroyed(), false);
   });
 });

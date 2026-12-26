@@ -1,10 +1,12 @@
-const FindOptions = require("../lib/find-options");
-const BufferSearch = require("../lib/buffer-search");
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const FindOptions = require("../../lib/find-options");
+const BufferSearch = require("../../lib/buffer-search");
 
 describe("BufferSearch", () => {
   let editor, model, markersListener;
 
-  beforeEach(() => {
+  beforeEach((testContext) => {
     for (const key of ["useRegex", "caseSensitive", "wholeWord", "inCurrentSelection"]) {
       lumine.config.set(`search-panel.${key}`, false);
     }
@@ -15,26 +17,26 @@ describe("BufferSearch", () => {
     model = new BufferSearch(new FindOptions());
     model.setEditor(editor);
 
-    markersListener = jasmine.createSpy("markersListener");
+    markersListener = testContext.mock.fn();
     model.onDidUpdate(markersListener);
   });
 
   afterEach(() => model.destroy());
 
-  it("replaces many matches on the same row in one layout update and one undo", () => {
+  it("replaces many matches on the same row in one layout update and one undo", (testContext) => {
     const source = "one gap ".repeat(100);
     editor.setText(source);
     editor.getBuffer().clearUndoStack();
     model.search("one");
-    const layout = spyOn(editor.getBuffer(), "updateDisplayLayersForChange").and.callThrough();
+    const layout = testContext.mock.method(editor.getBuffer(), "updateDisplayLayersForChange");
     model.replace(model.markers.slice(), "replacement");
-    expect(editor.getText()).toBe("replacement gap ".repeat(100));
-    expect(model.markers.length).toBe(0);
-    expect(layout.calls.count()).toBe(1);
+    assert.equal(editor.getText(), "replacement gap ".repeat(100));
+    assert.ok(model.markers.length === 0);
+    assert.equal(layout.mock.callCount(), 1);
     editor.undo();
-    expect(editor.getText()).toBe(source);
+    assert.equal(editor.getText(), source);
     editor.redo();
-    expect(editor.getText()).toBe("replacement gap ".repeat(100));
+    assert.equal(editor.getText(), "replacement gap ".repeat(100));
   });
 
   it("keeps read-only text and result markers when replacement is refused", () => {
@@ -42,26 +44,26 @@ describe("BufferSearch", () => {
     model.search("one");
     editor.setReadOnly(true);
     model.replace(model.markers.slice(), "other");
-    expect(editor.getText()).toBe("one ".repeat(100));
-    expect(model.markers.length).toBe(100);
+    assert.equal(editor.getText(), "one ".repeat(100));
+    assert.equal(model.markers.length, 100);
   });
 
   it("marks every occurrence of the pattern and emits did-update", () => {
     model.search("one");
     // "one" (case-insensitive default): line0 col0, line0 col8 (One),
     // line1 col0, line1 col4, line1 col7, line2 col4 => 6 matches.
-    expect(model.markers.length).toBe(6);
-    expect(markersListener).toHaveBeenCalled();
+    assert.equal(model.markers.length, 6);
+    assert.ok(markersListener.mock.callCount() > 0);
   });
 
   it("clears markers when the pattern is emptied", () => {
     model.search("one");
-    expect(model.markers.length).toBeGreaterThan(0);
+    assert.ok(model.markers.length > 0);
     model.search("");
-    expect(model.markers.length).toBe(0);
+    assert.ok(model.markers.length === 0);
   });
 
-  it("updates the current result once when a multi-selection moves", () => {
+  it("updates the current result once when a multi-selection moves", (testContext) => {
     model.search("one");
     editor.setSelectedBufferRanges([
       [
@@ -77,22 +79,22 @@ describe("BufferSearch", () => {
         [2, 0],
       ],
     ]);
-    const findMarker = spyOn(model, "findMarker").and.callThrough();
+    const findMarker = testContext.mock.method(model, "findMarker");
 
     editor.selectRight();
 
-    expect(findMarker.calls.count()).toBe(1);
+    assert.equal(findMarker.mock.callCount(), 1);
   });
 
   describe("the case-sensitive option", () => {
     it("matches any case when disabled", () => {
       model.search("one", { caseSensitive: false });
-      expect(model.markers.length).toBe(6);
+      assert.equal(model.markers.length, 6);
     });
 
     it("matches exact case when enabled", () => {
       model.search("One", { caseSensitive: true });
-      expect(model.markers.length).toBe(1);
+      assert.equal(model.markers.length, 1);
     });
   });
 
@@ -102,9 +104,9 @@ describe("BufferSearch", () => {
       model.search("one", { wholeWord: false, caseSensitive: true });
       const loose = model.markers.length;
       model.search("one", { wholeWord: true, caseSensitive: true });
-      expect(model.markers.length).toBeLessThan(loose);
+      assert.ok(model.markers.length < loose);
       // Standalone lowercase "one": line0 col0, line1 col0, line2 col4 => 3.
-      expect(model.markers.length).toBe(3);
+      assert.equal(model.markers.length, 3);
     });
   });
 
@@ -112,18 +114,18 @@ describe("BufferSearch", () => {
     it("interprets the pattern as a regular expression when enabled", () => {
       model.search("o.e", { useRegex: true, caseSensitive: true });
       // matches every lowercase "one" occurrence including inside "oneone".
-      expect(model.markers.length).toBe(5);
+      assert.equal(model.markers.length, 5);
     });
 
     it("treats the pattern literally when disabled", () => {
       model.search("o.e", { useRegex: false });
-      expect(model.markers.length).toBe(0);
+      assert.ok(model.markers.length === 0);
     });
   });
 
   describe("the in-current-selection option", () => {
-    it("keeps a restored result selection in its original scope without rebuilding the list", () => {
-      const { EditorSearchTarget } = require("../lib/search-target");
+    it("keeps a restored result selection in its original scope without rebuilding the list", (testContext) => {
+      const { EditorSearchTarget } = require("../../lib/search-target");
       const target = new EditorSearchTarget(model);
       editor.setSelectedBufferRange([
         [0, 0],
@@ -137,21 +139,27 @@ describe("BufferSearch", () => {
         [0, 7],
       ]);
       editor.setSelectedBufferRange(result, { reversed: true });
-      const read = spyOn(editor, "getSelectedBufferRanges").and.callThrough();
-      const matches = spyOn(editor, "hasSelectedBufferRanges").and.callThrough();
-      expect(model.updateSearchScope()).toBeFalse();
-      expect(matches).toHaveBeenCalledOnceWith([result]);
-      expect(read).not.toHaveBeenCalled();
-      expect(model.getSearchRanges()).toEqual([
+      const read = testContext.mock.method(editor, "getSelectedBufferRanges");
+      const matches = testContext.mock.method(editor, "hasSelectedBufferRanges");
+      assert.equal(model.updateSearchScope(), false);
+      assert.deepEqual(
+        matches.mock.calls.map((call) => call.arguments),
+        [[[result]]],
+      );
+      assert.equal(read.mock.callCount(), 0);
+      assert.deepEqual(
+        model.getSearchRanges().map((range) => range.serialize()),
         [
-          [0, 0],
-          [0, 11],
+          [
+            [0, 0],
+            [0, 11],
+          ],
         ],
-      ]);
-      expect(model.getResultCount()).toBe(2);
+      );
+      assert.equal(model.getResultCount(), 2);
     });
 
-    it("marks a changed selection scope once per batch of cursor movements", () => {
+    it("marks a changed selection scope once per batch of cursor movements", (testContext) => {
       editor.setSelectedBufferRanges([
         [
           [0, 0],
@@ -167,14 +175,14 @@ describe("BufferSearch", () => {
         ],
       ]);
       model.search("one", { inCurrentSelection: true });
-      const check = spyOn(editor, "hasNonEmptySelection").and.callThrough();
-      const read = spyOn(editor, "getSelectedBufferRanges").and.callThrough();
+      const check = testContext.mock.method(editor, "hasNonEmptySelection");
+      const read = testContext.mock.method(editor, "getSelectedBufferRanges");
       editor.selectRight();
-      expect(check).toHaveBeenCalledTimes(1);
-      expect(read).not.toHaveBeenCalled();
+      assert.equal(check.mock.callCount(), 1);
+      assert.equal(read.mock.callCount(), 0);
       model.search("one");
-      expect(model.getResultCount()).toBe(0);
-      expect(model.getSearchRanges().length).toBe(3);
+      assert.ok(model.getResultCount() === 0);
+      assert.equal(model.getSearchRanges().length, 3);
     });
 
     it("only searches within the selected ranges", () => {
@@ -184,7 +192,7 @@ describe("BufferSearch", () => {
       ]);
       model.search("one", { inCurrentSelection: true, caseSensitive: true });
       // Only the first line is selected -> single lowercase "one".
-      expect(model.markers.length).toBe(1);
+      assert.equal(model.markers.length, 1);
     });
   });
 
@@ -194,11 +202,11 @@ describe("BufferSearch", () => {
 
       try {
         lumine.config.set("core.excludeVcsIgnoredPaths", true);
-        expect(new FindOptions().useCoreIgnoredNames).toBe(true);
-        expect(new FindOptions().excludeVcsIgnoredPaths).toBe(true);
+        assert.equal(new FindOptions().useCoreIgnoredNames, true);
+        assert.equal(new FindOptions().excludeVcsIgnoredPaths, true);
 
         lumine.config.set("core.excludeVcsIgnoredPaths", false);
-        expect(new FindOptions().excludeVcsIgnoredPaths).toBe(false);
+        assert.equal(new FindOptions().excludeVcsIgnoredPaths, false);
       } finally {
         lumine.config.set("core.excludeVcsIgnoredPaths", originalValue);
       }
@@ -211,92 +219,128 @@ describe("BufferSearch", () => {
       const before = model.markers.length;
       const [first] = model.markers;
       model.replace([first], "X");
-      expect(model.markers.length).toBe(before - 1);
-      expect(editor.getText()).toContain("X");
+      assert.equal(model.markers.length, before - 1);
+      assert.ok(editor.getText().includes("X"));
     });
 
     it("replaces every marker when passed the full set", () => {
       model.search("two", { caseSensitive: true });
       model.replace(model.markers.slice(), "2");
-      expect(model.markers.length).toBe(0);
-      expect(editor.getText()).not.toContain("two");
+      assert.ok(model.markers.length === 0);
+      assert.ok(!editor.getText().includes("two"));
     });
   });
 
   it("preserves lookbehind and capture context when replacing a current small-buffer match", async () => {
-    const { EditorSearchTarget } = require("../lib/search-target");
+    const { EditorSearchTarget } = require("../../lib/search-target");
     editor.setText("prefix-one prefix-two");
     model.search("(?<=prefix-)(one|two)", { useRegex: true, caseSensitive: true });
     const target = new EditorSearchTarget(model);
     await target.replaceCurrentMatch("[$1]");
-    expect(editor.getText()).toBe("prefix-[one] prefix-two");
+    assert.equal(editor.getText(), "prefix-[one] prefix-two");
     await model.search("(?<=prefix-)(two)");
     await target.replaceAll("[$1]");
-    expect(editor.getText()).toBe("prefix-[one] prefix-[two]");
+    assert.equal(editor.getText(), "prefix-[one] prefix-[two]");
   });
 
   describe("large-document sessions", () => {
     beforeEach(() => editor.setText("one two\n".repeat(20000)));
 
-    it("keeps overlapping viewport markers and replaces only the rows entering view", async () => {
+    it("keeps queued navigation when a delayed edit notification describes the searched revision", async () => {
+      await model.search("one");
+      const move = model.selectMatch("next");
+      model.bufferStoppedChanging({ changes: [] });
+      assert.equal((await move).found, true);
+      assert.equal(editor.getSelectedText(), "one");
+      assert.equal(model.getResultCount(), 20000);
+    });
+
+    it("keeps overlapping viewport markers and replaces only the rows entering view", async (testContext) => {
       let row = 120;
-      spyOn(editor, "getFirstVisibleScreenRow").and.callFake(() => row);
-      spyOn(editor, "getLastVisibleScreenRow").and.callFake(() => row + 10);
+      testContext.mock.method(editor, "getFirstVisibleScreenRow", () => row);
+      testContext.mock.method(editor, "getLastVisibleScreenRow", () => row + 10);
       await model.search("one");
       await model.refreshViewport();
       const previous = model.markers.slice();
-      expect(previous.length).toBeGreaterThan(10);
-      const create = spyOn(model, "createMarker").and.callThrough();
-      markersListener.calls.reset();
+      assert.ok(previous.length > 10);
+      const create = testContext.mock.method(model, "createMarker");
+      markersListener.mock.resetCalls();
       await model.refreshViewport();
-      expect(create).not.toHaveBeenCalled();
-      expect(markersListener).not.toHaveBeenCalled();
+      assert.equal(create.mock.callCount(), 0);
+      assert.equal(markersListener.mock.callCount(), 0);
       row++;
       await model.refreshViewport();
-      expect(create).toHaveBeenCalledTimes(1);
-      expect(previous[0].isDestroyed()).toBeTrue();
-      expect(model.markers[0]).toBe(previous[1]);
-      expect(markersListener).toHaveBeenCalledTimes(1);
+      assert.equal(create.mock.callCount(), 1);
+      assert.equal(previous[0].isDestroyed(), true);
+      assert.equal(model.markers[0], previous[1]);
+      assert.equal(markersListener.mock.callCount(), 1);
     });
 
-    it("visits only relevant search scopes and keeps global result ordinals", async () => {
+    it("visits only relevant search scopes and keeps global result ordinals", async (testContext) => {
       const scopes = Array.from({ length: 60 }, (_, i) => [
         [100 * i, 0],
         [100 * i, 7],
       ]);
       editor.setSelectedBufferRanges(scopes);
-      spyOn(editor, "getFirstVisibleScreenRow").and.returnValue(3200);
-      spyOn(editor, "getLastVisibleScreenRow").and.returnValue(3210);
+      testContext.mock.method(editor, "getFirstVisibleScreenRow", () => 3200);
+      testContext.mock.method(editor, "getLastVisibleScreenRow", () => 3210);
       await model.search("one", { inCurrentSelection: true });
-      expect(model.getResultCount()).toBe(60);
-      const tasks = model.sessions.map((session) => spyOn(session, "withSignal").and.callThrough());
+      assert.equal(model.getResultCount(), 60);
+      const tasks = model.sessions.map((session) => testContext.mock.method(session, "withSignal"));
       await model.refreshViewport();
-      expect(tasks.filter((task) => task.calls.any())).toHaveSize(1);
-      expect(model.markers.map((marker) => marker.getBufferRange().start.row)).toEqual([3200]);
-      const seeks = model.sessions.map((session) => spyOn(session, "findNear").and.callThrough());
+      assert.equal(
+        ((item) => item.size ?? item.length ?? Object.keys(item).length)(
+          tasks.filter((task) => task.mock.callCount() > 0),
+        ),
+        1,
+      );
+      assert.deepEqual(
+        model.markers.map((marker) => marker.getBufferRange().start.row),
+        [3200],
+      );
+      const seeks = model.sessions.map((session) => testContext.mock.method(session, "findNear"));
       editor.setCursorBufferPosition([3199, 0]);
       await model.selectMatch("next");
-      expect(model.getCurrentResultIndex()).toBe(32);
-      expect(seeks.filter((seek) => seek.calls.any())).toHaveSize(1);
+      assert.equal(model.getCurrentResultIndex(), 32);
+      assert.equal(
+        ((item) => item.size ?? item.length ?? Object.keys(item).length)(
+          seeks.filter((seek) => seek.mock.callCount() > 0),
+        ),
+        1,
+      );
       editor.setCursorBufferPosition([3250, 0]);
       await model.selectMatch("previous");
-      expect(model.getCurrentResultIndex()).toBe(32);
-      expect(seeks.filter((seek) => seek.calls.any())).toHaveSize(1);
+      assert.equal(model.getCurrentResultIndex(), 32);
+      assert.equal(
+        ((item) => item.size ?? item.length ?? Object.keys(item).length)(
+          seeks.filter((seek) => seek.mock.callCount() > 0),
+        ),
+        1,
+      );
     });
 
-    it("does not start a second scan when the nearest result is below the viewport", async () => {
+    it("does not start a second scan when the nearest result is below the viewport", async (testContext) => {
       editor.setText("row\n".repeat(40000) + "target");
-      spyOn(editor, "getFirstVisibleScreenRow").and.returnValue(0);
-      spyOn(editor, "getLastVisibleScreenRow").and.returnValue(10);
+      testContext.mock.method(editor, "getFirstVisibleScreenRow", () => 0);
+      testContext.mock.method(editor, "getLastVisibleScreenRow", () => 10);
       await model.search("targe[t]", { useRegex: true });
-      expect(model.getResultCount()).toBe(1);
+      assert.equal(model.getResultCount(), 1);
       const task = model.sessions[0].withSignal(new AbortController().signal);
-      spyOn(model.sessions[0], "withSignal").and.returnValue(task);
-      const replay = spyOn(task, "matches").and.callThrough();
+      testContext.mock.method(
+        model.sessions[0],
+        "withSignal",
+        ((value) => () => {
+          return value;
+        })(task),
+      );
+      const replay = testContext.mock.method(task, "matches");
       await model.refreshViewport();
-      expect(model.error).toBeNull();
-      expect(model.markers).toHaveSize(0);
-      expect(replay).not.toHaveBeenCalled();
+      assert.equal(model.error, null);
+      assert.equal(
+        ((item) => item.size ?? item.length ?? Object.keys(item).length)(model.markers),
+        0,
+      );
+      assert.equal(replay.mock.callCount(), 0);
     });
 
     it("keeps the replacement query's offsets when a listener searches during publication", async () => {
@@ -316,61 +360,77 @@ describe("BufferSearch", () => {
         replacement = model.search("two");
       });
       await model.search("one", { inCurrentSelection: true });
-      expect(model.searchPromise).toBe(replacement);
-      expect(model.getResultCount()).toBe(2);
+      assert.equal(model.searchPromise, replacement);
+      assert.equal(model.getResultCount(), 2);
       editor.setCursorBufferPosition([9, 0]);
       await model.selectMatch("next");
-      expect(editor.getSelectedText()).toBe("two");
-      expect(model.getCurrentResultIndex()).toBe(1);
+      assert.equal(editor.getSelectedText(), "two");
+      assert.equal(model.getCurrentResultIndex(), 1);
     });
 
-    it("ignores a late failure from a superseded viewport without cancelling the query", async () => {
-      spyOn(editor, "getFirstVisibleScreenRow").and.returnValue(0);
-      spyOn(editor, "getLastVisibleScreenRow").and.returnValue(20);
+    it("ignores a late failure from a superseded viewport without cancelling the query", async (testContext) => {
+      testContext.mock.method(editor, "getFirstVisibleScreenRow", () => 0);
+      testContext.mock.method(editor, "getLastVisibleScreenRow", () => 20);
       await model.search("one");
       const pending = Promise.withResolvers();
-      const task = spyOn(model.sessions[0], "withSignal").and.returnValue({
-        findNear: () => pending.promise,
-      });
+      const task = testContext.mock.method(
+        model.sessions[0],
+        "withSignal",
+        ((value) => () => {
+          return value;
+        })({
+          findNear: () => pending.promise,
+        }),
+      );
       const obsolete = model.refreshViewport();
-      expect(task).toHaveBeenCalledTimes(1);
-      task.and.callThrough();
+      assert.equal(task.mock.callCount(), 1);
+      task.mock.restore();
       await model.refreshViewport();
       pending.reject(new Error("obsolete viewport"));
       await obsolete;
-      expect(model.error).toBeNull();
-      expect(model.getResultCount()).toBe(20000);
-      expect(model.searchController.signal.aborted).toBeFalse();
+      assert.equal(model.error, null);
+      assert.equal(model.getResultCount(), 20000);
+      assert.equal(model.searchController.signal.aborted, false);
     });
 
-    it("keeps the query live while the editor is waiting for its first measurement", async () => {
-      const top = spyOn(editor, "getFirstVisibleScreenRow").and.returnValue(NaN);
-      const bottom = spyOn(editor, "getLastVisibleScreenRow").and.returnValue(NaN);
+    it("keeps the query live while the editor is waiting for its first measurement", async (testContext) => {
+      const getFirstVisibleScreenRowResult = NaN;
+      const top = testContext.mock.method(
+        editor,
+        "getFirstVisibleScreenRow",
+        () => getFirstVisibleScreenRowResult,
+      );
+      const getLastVisibleScreenRowResult = NaN;
+      const bottom = testContext.mock.method(
+        editor,
+        "getLastVisibleScreenRow",
+        () => getLastVisibleScreenRowResult,
+      );
       await model.search("one");
       await model.refreshViewport();
-      expect(model.error).toBeNull();
-      expect(model.getResultCount()).toBe(20000);
-      top.and.returnValue(10);
-      bottom.and.returnValue(15);
+      assert.equal(model.error, null);
+      assert.equal(model.getResultCount(), 20000);
+      top.mock.mockImplementation(() => 10);
+      bottom.mock.mockImplementation(() => 15);
       await model.refreshViewport();
-      expect(model.markers.length).toBeGreaterThan(0);
+      assert.ok(model.markers.length > 0);
     });
 
     it("counts every result while bounding markers and navigates beyond the presentation limit", async () => {
       await model.search("one", { caseSensitive: true });
-      expect(model.getResultCount()).toBe(20000);
-      expect(model.pending).toBe(false);
-      expect(model.markers.length).toBeLessThanOrEqual(2001);
+      assert.equal(model.getResultCount(), 20000);
+      assert.equal(model.pending, false);
+      assert.ok(model.markers.length <= 2001);
       editor.setCursorBufferPosition([19000, 0]);
       const result = await model.selectMatch("next");
-      expect(result.found).toBe(true);
-      expect(editor.getSelectedBufferRange()).toEqual([
+      assert.equal(result.found, true);
+      assert.deepEqual(editor.getSelectedBufferRange().serialize(), [
         [19001, 0],
         [19001, 3],
       ]);
-      expect(model.getCurrentResultIndex()).toBe(19001);
+      assert.equal(model.getCurrentResultIndex(), 19001);
       await model.refreshViewport();
-      expect(model.markers.length).toBeLessThanOrEqual(2001);
+      assert.ok(model.markers.length <= 2001);
     });
 
     it("serializes queued navigation against the selection left by the preceding command", async () => {
@@ -381,22 +441,22 @@ describe("BufferSearch", () => {
         model.selectMatch("next"),
         model.selectMatch("next"),
       ]);
-      expect(editor.getSelectedBufferRange()).toEqual([
+      assert.deepEqual(editor.getSelectedBufferRange().serialize(), [
         [3, 0],
         [3, 3],
       ]);
     });
 
-    it("decorates a multiline match that starts above the viewport and ends inside it", async () => {
+    it("decorates a multiline match that starts above the viewport and ends inside it", async (testContext) => {
       const needle = "start\n" + "middle\n".repeat(30) + "end";
       editor.setText("x\n".repeat(90) + needle + "\n" + "tail\n".repeat(30000));
-      spyOn(editor, "getFirstVisibleScreenRow").and.returnValue(120);
-      spyOn(editor, "getLastVisibleScreenRow").and.returnValue(130);
+      testContext.mock.method(editor, "getFirstVisibleScreenRow", () => 120);
+      testContext.mock.method(editor, "getLastVisibleScreenRow", () => 130);
       await model.search(needle, { caseSensitive: true });
       await model.refreshViewport();
-      expect(model.getResultCount()).toBe(1);
-      expect(model.markers.length).toBe(1);
-      expect(model.markers[0].getBufferRange()).toEqual([
+      assert.equal(model.getResultCount(), 1);
+      assert.equal(model.markers.length, 1);
+      assert.deepEqual(model.markers[0].getBufferRange().serialize(), [
         [90, 0],
         [121, 3],
       ]);
@@ -404,33 +464,33 @@ describe("BufferSearch", () => {
 
     it("counts dense nonliteral regex matches in the renderer worker", async () => {
       await model.search("o.e", { useRegex: true, caseSensitive: true });
-      expect(model.getResultCount()).toBe(20000);
-      expect(model.pending).toBe(false);
-      expect(model.error).toBeNull();
+      assert.equal(model.getResultCount(), 20000);
+      assert.equal(model.pending, false);
+      assert.equal(model.error, null);
     });
 
     it("cancels old queries and rejects an edited revision before rebuilding", async () => {
       const old = model.search("one");
       await model.search("two");
       await old;
-      expect(model.getResultCount()).toBe(20000);
-      expect(model.getFindOptions().findPattern).toBe("two");
+      assert.equal(model.getResultCount(), 20000);
+      assert.equal(model.getFindOptions().findPattern, "two");
       editor.insertText("two ");
-      expect(model.pending).toBe(true);
+      assert.equal(model.pending, true);
       await model.search("two");
-      expect(model.getResultCount()).toBe(20001);
+      assert.equal(model.getResultCount(), 20001);
     });
 
-    it("does not let an oversized multiline error survive a new supported query", async () => {
-      const errors = jasmine.createSpy("errors");
+    it("does not let an oversized multiline error survive a new supported query", async (testContext) => {
+      const errors = testContext.mock.fn();
       model.onDidError(errors);
       editor.setText("one\n".repeat(2100000));
       await model.search("[\\s\\S]*one", { useRegex: true });
-      expect(errors).toHaveBeenCalled();
-      expect(model.pending).toBe(false);
+      assert.ok(errors.mock.callCount() > 0);
+      assert.equal(model.pending, false);
       await model.search("missing", { useRegex: false });
-      expect(model.getResultCount()).toBe(0);
-      expect(model.pending).toBe(false);
+      assert.ok(model.getResultCount() === 0);
+      assert.equal(model.pending, false);
     });
 
     it("replaces every match outside the marker cap and preserves one undo operation", async () => {
@@ -452,17 +512,17 @@ describe("BufferSearch", () => {
       );
       await model.search("one", { caseSensitive: true });
       await model.replaceAllMatches("found");
-      expect(editor.getText()).toBe("found two\n".repeat(20000));
-      expect(tracked[0]).toBe("found two\none two\non");
-      expect(model.getResultCount()).toBe(0);
-      expect(model.pending).toBe(false);
+      assert.equal(editor.getText(), "found two\n".repeat(20000));
+      assert.equal(tracked[0], "found two\none two\non");
+      assert.ok(model.getResultCount() === 0);
+      assert.equal(model.pending, false);
       editor.undo();
-      expect(editor.getText()).toBe("one two\n".repeat(20000));
+      assert.equal(editor.getText(), "one two\n".repeat(20000));
     });
 
-    it("reports committed listener failures and refreshes results for the changed source", async () => {
+    it("reports committed listener failures and refreshes results for the changed source", async (testContext) => {
       await model.search("one", { caseSensitive: true });
-      const errors = jasmine.createSpy("replacement errors");
+      const errors = testContext.mock.fn();
       model.onDidError(errors);
       const lease = editor.getBuffer().onDidChangeText(() => {
         throw new Error("replacement listener failed");
@@ -472,19 +532,19 @@ describe("BufferSearch", () => {
       } finally {
         lease.dispose();
       }
-      expect(editor.getText()).toBe("found two\n".repeat(20000));
-      expect(errors).toHaveBeenCalled();
-      expect(errors.calls.mostRecent().args[0].committed).toBe(true);
-      expect(model.getResultCount()).toBe(0);
-      expect(model.pending).toBe(false);
+      assert.equal(editor.getText(), "found two\n".repeat(20000));
+      assert.ok(errors.mock.callCount() > 0);
+      assert.equal(errors.mock.calls.at(-1).arguments[0].committed, true);
+      assert.ok(model.getResultCount() === 0);
+      assert.equal(model.pending, false);
       editor.undo();
-      expect(editor.getText()).toBe("one two\n".repeat(20000));
+      assert.equal(editor.getText(), "one two\n".repeat(20000));
     });
 
     for (const change of ["query", "editor"]) {
-      it(`drops a committed listener error when the ${change} changes during result refresh`, async () => {
+      it(`drops a committed listener error when the ${change} changes during result refresh`, async (testContext) => {
         await model.search("one", { caseSensitive: true });
-        const errors = jasmine.createSpy("replacement errors");
+        const errors = testContext.mock.fn();
         model.onDidError(errors);
         const lease = editor.getBuffer().onDidChangeText(() => {
           throw new Error("replacement listener failed");
@@ -495,7 +555,7 @@ describe("BufferSearch", () => {
         const refreshing = new Promise((resolve) => (started = resolve));
         const gate = new Promise((resolve) => (release = resolve));
         const recreate = model.recreateMarkers;
-        spyOn(model, "recreateMarkers").and.callFake(function (...args) {
+        testContext.mock.method(model, "recreateMarkers", function (...args) {
           const result = recreate.apply(this, args);
           if (!held) return result;
           held = false;
@@ -514,10 +574,10 @@ describe("BufferSearch", () => {
           }
           release();
           await replacing;
-          expect(errors).not.toHaveBeenCalled();
-          expect(model.error).toBeNull();
-          expect(model.getResultCount()).toBe(change === "query" ? 20000 : 1);
-          expect(model.pending).toBe(false);
+          assert.equal(errors.mock.callCount(), 0);
+          assert.equal(model.error, null);
+          assert.equal(model.getResultCount(), change === "query" ? 20000 : 1);
+          assert.equal(model.pending, false);
         } finally {
           release();
           lease.dispose();
