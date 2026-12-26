@@ -255,6 +255,46 @@ describe("BufferSearch", () => {
       assert.equal(model.getResultCount(), 20000);
     });
 
+    it("keeps a query started by an edit observer before the consolidated change event", async () => {
+      const buffer = editor.getBuffer();
+      let move;
+      const lease = buffer.onDidApplyChanges(() => {
+        model.search("two");
+        move = model.selectMatch("next");
+      });
+      try {
+        buffer.insert([0, 0], "two ");
+      } finally {
+        lease.dispose();
+      }
+      await model.bufferStoppedChanging({ changes: [] });
+      assert.equal((await move).found, true);
+      assert.equal(editor.getSelectedText(), "two");
+      assert.equal(model.pending, false);
+      assert.equal(model.getResultCount(), 20001);
+    });
+
+    it("keeps a replacement in the newly selected scope when the edit notification arrives late", async () => {
+      editor.setSelectedBufferRange([
+        [0, 0],
+        [0, 3],
+      ]);
+      await model.search("one", { inCurrentSelection: true });
+      editor.setSelectedBufferRange([
+        [1, 0],
+        [1, 3],
+      ]);
+      await model.search("one");
+      const replacing = model.replaceAllMatches("found");
+      model.bufferStoppedChanging({ changes: [] });
+      await replacing;
+      assert.equal(editor.lineTextForBufferRow(0), "one two");
+      assert.equal(editor.lineTextForBufferRow(1), "found two");
+      assert.equal(editor.lineTextForBufferRow(2), "one two");
+      assert.equal(model.pending, false);
+      assert.equal(model.getResultCount(), 0);
+    });
+
     it("keeps overlapping viewport markers and replaces only the rows entering view", async (testContext) => {
       let row = 120;
       testContext.mock.method(editor, "getFirstVisibleScreenRow", () => row);
