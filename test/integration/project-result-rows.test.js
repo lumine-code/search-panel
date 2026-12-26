@@ -167,19 +167,24 @@ describe("Project result rows", () => {
     const height = t.mock.method(view, "getRowHeight");
     const rebuild = t.mock.method(list, "rebuildItemOffsets");
     await view.selectRow(8000);
+    assert.equal(
+      list.element.querySelector(".selected").dataset.matchLineNumber,
+      String(view.selectedRow().data.lineNumber),
+    );
     await view.pageDown();
     assert.ok(view.selectedRowIndex > 8000);
     assert.equal(list.items, original);
-    assert.equal(list.items[8000].isSelected, false);
-    assert.equal(list.items[view.selectedRowIndex].isSelected, true);
+    assert.equal(list.element.querySelectorAll(".selected").length, 1);
+    assert.equal(list.items[view.selectedRowIndex], view.selectedRow());
     assert.equal(
       list.element.querySelector(".selected").dataset.matchLineNumber,
       String(view.selectedRow().data.lineNumber),
     );
     assert.ok(height.mock.callCount() < 10);
     assert.equal(rebuild.mock.callCount(), 0);
+    height.mock.resetCalls();
     await view.didAddResult({ result: result("next.txt", 2) });
-    assert.ok(rebuild.mock.callCount() > 0);
+    assert.equal(height.mock.callCount(), 3);
     assert.equal(list.itemOffsets.length, view.resultRows.length + 1);
   });
 });
