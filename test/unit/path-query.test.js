@@ -1,5 +1,7 @@
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("node:path");
-const { formatDirectories, parsePathQuery } = require("../lib/path-query");
+const { formatDirectories, parsePathQuery } = require("../../lib/path-query");
 
 describe("Project Find path field", () => {
   const first = path.resolve("first", "project");
@@ -11,9 +13,9 @@ describe("Project Find path field", () => {
       path.join(first, "{dir}, [other]"),
       path.join(second, "!literal"),
     ]);
-    expect(formatted).toContain("\\{dir\\}\\, \\[other\\]");
-    expect(formatted).toContain("\\!literal");
-    expect(parsePathQuery(`${formatted}, !**/*.tmp`, roots)).toEqual({
+    assert.ok(formatted.includes("\\{dir\\}\\, \\[other\\]"));
+    assert.ok(formatted.includes("\\!literal"));
+    assert.deepEqual(parsePathQuery(`${formatted}, !**/*.tmp`, roots), {
       pathScopes: [
         { kind: "literal-directory", rootPath: first, relativePath: "{dir}, [other]" },
         { kind: "literal-directory", rootPath: second, relativePath: "!literal" },
@@ -23,16 +25,17 @@ describe("Project Find path field", () => {
   });
 
   it("keeps unmatched absolute directories distinct from an unrestricted search", () => {
-    expect(
+    assert.deepEqual(
       parsePathQuery(`${formatDirectories([path.resolve("elsewhere")])}, !**/*.tmp`, roots),
-    ).toEqual({ pathScopes: [], paths: ["!**/*.tmp"] });
-    expect(parsePathQuery("src/**, !dist/**", roots)).toEqual({ paths: ["src/**", "!dist/**"] });
+      { pathScopes: [], paths: ["!**/*.tmp"] },
+    );
+    assert.deepEqual(parsePathQuery("src/**, !dist/**", roots), { paths: ["src/**", "!dist/**"] });
   });
 
   it("preserves root-anchored globs by themselves and alongside literal directories", () => {
     const glob = "/src/[ab].js";
-    expect(parsePathQuery(glob, roots)).toEqual({ paths: [glob] });
-    expect(parsePathQuery(formatDirectories([first]) + ", " + glob, roots)).toEqual({
+    assert.deepEqual(parsePathQuery(glob, roots), { paths: [glob] });
+    assert.deepEqual(parsePathQuery(formatDirectories([first]) + ", " + glob, roots), {
       pathScopes: [{ kind: "literal-directory", rootPath: first, relativePath: "" }],
       paths: [glob],
     });
@@ -42,7 +45,7 @@ describe("Project Find path field", () => {
     const relativePath = path.sep === "\\" ? path.join("new", "folder") : "back\\slash, ";
     const absolutePath = path.join(first, relativePath);
     const query = path.sep === "\\" ? absolutePath : formatDirectories([absolutePath]);
-    expect(parsePathQuery(query, roots)).toEqual({
+    assert.deepEqual(parsePathQuery(query, roots), {
       pathScopes: [{ kind: "literal-directory", rootPath: first, relativePath }],
       paths: [],
     });
@@ -50,7 +53,7 @@ describe("Project Find path field", () => {
 
   if (path.sep === "\\") {
     it("keeps a native Windows trailing separator before a comma separator", () => {
-      expect(parsePathQuery(first + "\\, " + second, roots)).toEqual({
+      assert.deepEqual(parsePathQuery(first + "\\, " + second, roots), {
         pathScopes: [
           { kind: "literal-directory", rootPath: first, relativePath: "" },
           { kind: "literal-directory", rootPath: second, relativePath: "" },
