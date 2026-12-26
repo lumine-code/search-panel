@@ -532,8 +532,8 @@ describe("large document search workflows", () => {
       await action("sparse/cancel-core-session", () => controller.abort());
       await assert.rejects(collecting, { name: "AbortError" });
       await action("sparse/clear-query", () => search(""));
-      assert.ok(model.getResultCount() === 0);
-      assert.ok(model.markers.length === 0);
+      assert.equal(model.getResultCount(), 0);
+      assert.equal(model.markers.length, 0);
       await turn();
     },
   );

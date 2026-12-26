@@ -46,10 +46,7 @@ describe("Project result open command activity", () => {
       const port = view.refs.listView.element;
       const before = port.scrollTop;
       lumine.commands.dispatch(view.element, command);
-      assert.deepEqual(
-        reveal.mock.calls.map((call) => call.arguments),
-        [[port]],
-      );
+      assert.deepEqual(globalThis.callArgs(reveal), [[port]]);
       assert.equal(port.scrollTop, before);
       await (command === "core:confirm" ? confirm : openInNewTab).mock.calls.at(-1).result;
       assert.ok(lumine.workspace.open.mock.callCount() > 0);
@@ -66,10 +63,7 @@ describe("Project result open command activity", () => {
       }
       lumine.commands.dispatch(view.element, "core:confirm");
       await confirm.mock.calls.at(-1).result;
-      assert.deepEqual(
-        reveal.mock.calls.map((call) => call.arguments),
-        [[view.refs.listView.element]],
-      );
+      assert.deepEqual(globalThis.callArgs(reveal), [[view.refs.listView.element]]);
       assert.equal(view.selectedRow().group.data.isCollapsed, !collapsed);
       assert.equal(lumine.workspace.open.mock.callCount(), 0);
     });

@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
@@ -121,7 +120,7 @@ describe("Project search result publication boundaries", () => {
 
     assert.equal(view.model.getFindOptions().caseSensitive, true);
     assert.equal(scan.mock.callCount(), 1);
-    assert.ok(view.model.getMatchCount() === 0);
+    assert.equal(view.model.getMatchCount(), 0);
 
     await view.confirm();
     assert.equal(scan.mock.callCount(), 1);
@@ -148,10 +147,7 @@ describe("Project search result publication boundaries", () => {
         results.resultRows.map((row) => row.group.result.filePath),
         [first, first, second],
       );
-      assert.deepEqual(
-        countEarlierRows.mock.calls.map((call) => call.arguments),
-        [[0]],
-      );
+      assert.deepEqual(globalThis.callArgs(countEarlierRows), [[0]]);
     } finally {
       subscription.dispose();
     }
@@ -222,7 +218,7 @@ describe("Project search result publication boundaries", () => {
       ]);
       const unfold = t.mock.method(editor, "unfoldBufferRow");
       await results[method]();
-      assert.ok(unfold.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [2])));
+      globalThis.assertCalledWith(unfold, 2);
       assert.equal(editor.getSelectedText(), "Alpha");
     });
 

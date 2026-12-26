@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const { CompositeDisposable, Disposable } = require("lumine");
 
 describe("Search adapter shortcut scope", () => {
@@ -96,10 +95,7 @@ describe("Search adapter shortcut scope", () => {
 
     main.createFindView();
 
-    assert.deepEqual(
-      factory.mock.calls.map((call) => call.arguments),
-      [[item]],
-    );
+    assert.deepEqual(globalThis.callArgs(factory), [[item]]);
     assert.equal(item.getElement().hasAttribute("data-search-target"), true);
   });
 
@@ -113,14 +109,8 @@ describe("Search adapter shortcut scope", () => {
     key(item.content, "f3");
     key(item.input, "shift-f3");
 
-    assert.deepEqual(
-      adapter.selectNext.mock.calls.map((call) => call.arguments),
-      [[{ mode: "zone" }]],
-    );
-    assert.deepEqual(
-      adapter.selectPrevious.mock.calls.map((call) => call.arguments),
-      [[{ mode: "zone" }]],
-    );
+    assert.deepEqual(globalThis.callArgs(adapter.selectNext), [[{ mode: "zone" }]]);
+    assert.deepEqual(globalThis.callArgs(adapter.selectPrevious), [[{ mode: "zone" }]]);
     assert.equal(main.findView.findEditor.getText(), "needle");
     key(item.content, `${primary}-f3`);
     assert.equal(main.findView.findEditor.getText(), "");
@@ -185,7 +175,7 @@ describe("Search adapter shortcut scope", () => {
 
     first.edge.dispose();
     assert.ok(first.adapter.deactivate.mock.callCount() > 0);
-    assert.ok(second.factory.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [item])));
+    globalThis.assertCalledWith(second.factory, item);
     assert.equal(item.getElement().hasAttribute("data-search-target"), true);
     second.edge.dispose();
     assert.equal(item.getElement().hasAttribute("data-search-target"), false);

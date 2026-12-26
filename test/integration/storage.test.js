@@ -83,7 +83,7 @@ describe("search preference storage", () => {
     assert.equal(options.wholeWord, true);
     assert.equal(history.getLast(), "incoming");
     await main.workspaceState.update("findHistory", undefined);
-    assert.ok(history.length === 0);
+    assert.equal(history.length, 0);
   });
 
   it("preserves history navigation when its own search is committed", async () => {
@@ -237,7 +237,7 @@ describe("search preference storage", () => {
     main.createFindView();
     main.findView.findEditor.setText("one.");
     main.findView.search();
-    assert.ok(main.activeTarget.getResultCount() === 0);
+    assert.equal(main.activeTarget.getResultCount(), 0);
 
     await main.globalState.update("options", { useRegex: true });
 
@@ -277,7 +277,7 @@ describe("search preference storage", () => {
       await search;
 
       assert.ok(scan.cancel.mock.callCount() > 0);
-      assert.ok(main.resultsModel.getPathCount() === 0);
+      assert.equal(main.resultsModel.getPathCount(), 0);
       await main.resultsModel.search("needle", "", "", { onlyRunIfChanged: true });
       assert.equal(scans.mock.callCount(), 2);
     } finally {

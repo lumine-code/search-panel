@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const { CompositeDisposable, Emitter } = require("lumine");
 
 describe("document find panels in editor windows", () => {
@@ -50,10 +49,7 @@ describe("document find panels in editor windows", () => {
     control.showReplace(extra);
     assert.equal(control.isFindVisible(mainWindow), true);
     assert.equal(control.isFindVisible(extra), true);
-    assert.deepEqual(
-      changed.mock.calls.map((call) => call.arguments),
-      [[true]],
-    );
+    assert.deepEqual(globalThis.callArgs(changed), [[true]]);
     assert.equal(mainWindow.getElement().classList.contains("find-visible"), true);
     assert.equal(extra.getElement().classList.contains("find-visible"), true);
 
@@ -61,13 +57,8 @@ describe("document find panels in editor windows", () => {
     updated.mock.resetCalls();
     changedOption.mock.resetCalls();
     await control.search("beta", undefined, extra);
-    assert.ok(updated.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [extra])));
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        changedOption.mock.calls,
-        [{ findPattern: "beta" }],
-      ),
-    );
+    globalThis.assertCalledWith(updated, extra);
+    globalThis.assertCalledWith(changedOption, { findPattern: "beta" });
     assert.equal(control.getFindOptions().findPattern, "alpha");
     assert.equal(control.getFindOptions(extra).findPattern, "beta");
     assert.equal(control.getSearchState().count, 2);
@@ -80,10 +71,7 @@ describe("document find panels in editor windows", () => {
     control.hideFind(extra);
     assert.ok(localFocus.mock.callCount() > 0);
     assert.equal(mainFocus.mock.callCount(), 0);
-    assert.deepEqual(
-      changed.mock.calls.map((call) => call.arguments),
-      [[true], [false]],
-    );
+    assert.deepEqual(globalThis.callArgs(changed), [[true], [false]]);
     assert.equal(control.isFindVisible(extra), false);
     assert.equal(control.isFindVisible(), true);
     assert.equal(mainWindow.getElement().classList.contains("find-visible"), true);
@@ -149,7 +137,7 @@ describe("document find panels in editor windows", () => {
       extraUpdated.mock.resetCalls();
       second.resolve();
       await pendingExtra;
-      assert.ok(extraUpdated.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [extra])));
+      globalThis.assertCalledWith(extraUpdated, extra);
       assert.equal(mainUpdated.mock.callCount(), 0);
       assert.deepEqual(control.getSearchState(extra), {
         count: 3,

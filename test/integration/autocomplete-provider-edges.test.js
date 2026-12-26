@@ -23,10 +23,7 @@ describe("Search Panel independent autocomplete providers", () => {
     lumine.config.set("search-panel.autocompleteSearches", false);
     api.mock.resetCalls();
     lumine.config.set("search-panel.autocompleteSearches", true);
-    assert.deepEqual(
-      api.mock.calls.map((call) => call.arguments),
-      [[main.findView.findEditor, ["default"]]],
-    );
+    assert.deepEqual(globalThis.callArgs(api), [[main.findView.findEditor, ["default"]]]);
   });
   for (const withdrawal of ["older", "newer", "none"]) {
     it(`retains the query registration after ${withdrawal} edge withdraws`, (t) => {
@@ -46,10 +43,9 @@ describe("Search Panel independent autocomplete providers", () => {
       expected.api.mock.resetCalls();
       expected.dispose.mock.resetCalls();
       lumine.config.set("search-panel.autocompleteSearches", true);
-      assert.deepEqual(
-        expected.api.mock.calls.map((call) => call.arguments),
-        [[main.findView.findEditor, ["default"]]],
-      );
+      assert.deepEqual(globalThis.callArgs(expected.api), [
+        [main.findView.findEditor, ["default"]],
+      ]);
       assert.equal(expected.dispose.mock.callCount(), 0);
     });
   }

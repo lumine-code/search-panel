@@ -1,6 +1,5 @@
 const { describe, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const etch = require("@lumine-code/etch");
 const ListView = require("../../lib/list-view");
 const ResultsView = require("../../lib/results-view");
@@ -137,7 +136,7 @@ describe("ListView", () => {
       setScrollTop: t.mock.fn(),
     });
     view.scrollToSelectedMatch();
-    assert.ok(view.setScrollTop.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [10])));
+    globalThis.assertCalledWith(view.setScrollTop, 10);
     assert.equal(listView.refs.list.style.height, "100px");
     listView.scrollbarGeometry = { viewportHeight: 100, scrollEndInset: 0 };
     view.setScrollTop.mock.resetCalls();

@@ -399,7 +399,7 @@ describe("search-panel integration", () => {
         assert.equal(summary.replacementErrors, null);
         assert.equal(summary.replacedPathCount, 2);
         assert.equal(summary.replacementCount, 4);
-        assert.ok(summary.matchCount === 0);
+        assert.equal(summary.matchCount, 0);
         assert.equal(projectEditor.getText(), openBufferText);
         assert.equal(projectEditor.getFileState(), "conflicted");
         assert.equal(fs.readFileSync(openPath, "utf8"), "xalphax xbetax disk");
@@ -450,7 +450,7 @@ describe("search-panel integration", () => {
         assert.equal(summary.replacementErrors, null);
         assert.equal(summary.replacedPathCount, 2);
         assert.equal(summary.replacementCount, 4);
-        assert.ok(summary.matchCount === 0);
+        assert.equal(summary.matchCount, 0);
         assert.equal(projectEditor.getText(), localText + replacedDiskText);
         assert.equal(projectEditor.getFileState(), "modified");
         assert.equal(projectEditor.buffer.save.mock.callCount(), 0);

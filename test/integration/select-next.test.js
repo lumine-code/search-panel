@@ -205,26 +205,17 @@ describe("search-panel select-next commands", () => {
     ]);
     read.mock.resetCalls();
     dispatch("search-panel:select-next");
-    assert.deepEqual(
-      read.mock.calls.map((call) => call.arguments),
-      [[options]],
-    );
-    assert.ok(editor.getSelectedBufferRange().start.row === 0);
+    assert.deepEqual(globalThis.callArgs(read), [[options]]);
+    assert.equal(editor.getSelectedBufferRange().start.row, 0);
     read.mock.resetCalls();
     dispatch("search-panel:select-skip");
-    assert.deepEqual(
-      read.mock.calls.map((call) => call.arguments),
-      [[options]],
-    );
+    assert.deepEqual(globalThis.callArgs(read), [[options]]);
     assert.equal(editor.getSelectedBufferRange().start.row, 1);
     editor.setCursorBufferPosition([0, 1]);
     editor.clearSelections();
     read.mock.resetCalls();
     dispatch("search-panel:select-all");
-    assert.deepEqual(
-      read.mock.calls.map((call) => call.arguments),
-      [[options]],
-    );
+    assert.deepEqual(globalThis.callArgs(read), [[options]]);
     assert.deepEqual(selectedTexts(), ["foo", "foo", "foo"]);
   });
 

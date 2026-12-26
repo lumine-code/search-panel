@@ -31,7 +31,7 @@ describe("BufferSearch", () => {
     const layout = testContext.mock.method(editor.getBuffer(), "updateDisplayLayersForChange");
     model.replace(model.markers.slice(), "replacement");
     assert.equal(editor.getText(), "replacement gap ".repeat(100));
-    assert.ok(model.markers.length === 0);
+    assert.equal(model.markers.length, 0);
     assert.equal(layout.mock.callCount(), 1);
     editor.undo();
     assert.equal(editor.getText(), source);
@@ -60,7 +60,7 @@ describe("BufferSearch", () => {
     model.search("one");
     assert.ok(model.markers.length > 0);
     model.search("");
-    assert.ok(model.markers.length === 0);
+    assert.equal(model.markers.length, 0);
   });
 
   it("updates the current result once when a multi-selection moves", (testContext) => {
@@ -119,7 +119,7 @@ describe("BufferSearch", () => {
 
     it("treats the pattern literally when disabled", () => {
       model.search("o.e", { useRegex: false });
-      assert.ok(model.markers.length === 0);
+      assert.equal(model.markers.length, 0);
     });
   });
 
@@ -142,10 +142,7 @@ describe("BufferSearch", () => {
       const read = testContext.mock.method(editor, "getSelectedBufferRanges");
       const matches = testContext.mock.method(editor, "hasSelectedBufferRanges");
       assert.equal(model.updateSearchScope(), false);
-      assert.deepEqual(
-        matches.mock.calls.map((call) => call.arguments),
-        [[[result]]],
-      );
+      assert.deepEqual(globalThis.callArgs(matches), [[[result]]]);
       assert.equal(read.mock.callCount(), 0);
       assert.deepEqual(
         model.getSearchRanges().map((range) => range.serialize()),
@@ -181,7 +178,7 @@ describe("BufferSearch", () => {
       assert.equal(check.mock.callCount(), 1);
       assert.equal(read.mock.callCount(), 0);
       model.search("one");
-      assert.ok(model.getResultCount() === 0);
+      assert.equal(model.getResultCount(), 0);
       assert.equal(model.getSearchRanges().length, 3);
     });
 
@@ -226,7 +223,7 @@ describe("BufferSearch", () => {
     it("replaces every marker when passed the full set", () => {
       model.search("two", { caseSensitive: true });
       model.replace(model.markers.slice(), "2");
-      assert.ok(model.markers.length === 0);
+      assert.equal(model.markers.length, 0);
       assert.ok(!editor.getText().includes("two"));
     });
   });
@@ -529,7 +526,7 @@ describe("BufferSearch", () => {
       assert.ok(errors.mock.callCount() > 0);
       assert.equal(model.pending, false);
       await model.search("missing", { useRegex: false });
-      assert.ok(model.getResultCount() === 0);
+      assert.equal(model.getResultCount(), 0);
       assert.equal(model.pending, false);
     });
 
@@ -554,7 +551,7 @@ describe("BufferSearch", () => {
       await model.replaceAllMatches("found");
       assert.equal(editor.getText(), "found two\n".repeat(20000));
       assert.equal(tracked[0], "found two\none two\non");
-      assert.ok(model.getResultCount() === 0);
+      assert.equal(model.getResultCount(), 0);
       assert.equal(model.pending, false);
       editor.undo();
       assert.equal(editor.getText(), "one two\n".repeat(20000));
@@ -575,7 +572,7 @@ describe("BufferSearch", () => {
       assert.equal(editor.getText(), "found two\n".repeat(20000));
       assert.ok(errors.mock.callCount() > 0);
       assert.equal(errors.mock.calls.at(-1).arguments[0].committed, true);
-      assert.ok(model.getResultCount() === 0);
+      assert.equal(model.getResultCount(), 0);
       assert.equal(model.pending, false);
       editor.undo();
       assert.equal(editor.getText(), "one two\n".repeat(20000));

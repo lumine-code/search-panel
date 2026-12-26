@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const path = require("node:path");
 
 describe("Search command availability", () => {
@@ -160,7 +159,7 @@ describe("Search command availability", () => {
     main.createFindView();
     lumine.config.set("search-panel.liveSearchMinimumCharacters", 3);
     main.findView.findEditor.setText("a");
-    assert.ok(main.findModel.markers.length === 0);
+    assert.equal(main.findModel.markers.length, 0);
     const read = t.mock.method(main.findView.findEditor, "getText");
     for (const command of commands)
       assert.equal(lumine.commands.canDispatch(target, `search-panel:${command}`), true);
@@ -179,7 +178,7 @@ describe("Search command availability", () => {
     const changed = t.mock.fn();
     const subscription = lumine.commands.onDidChange(changed);
     main.projectFindView.findEditor.setText("a");
-    assert.ok(changed.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [undefined])));
+    globalThis.assertCalledWith(changed, undefined);
     assert.equal(
       lumine.commands.canDispatch(lumine.workspace.element, "search-panel:find-next"),
       true,
@@ -188,7 +187,7 @@ describe("Search command availability", () => {
     main.projectFindView.findEditor.setText("ab");
     assert.equal(changed.mock.callCount(), 0);
     main.projectFindView.findEditor.setText("");
-    assert.ok(changed.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [undefined])));
+    globalThis.assertCalledWith(changed, undefined);
     subscription.dispose();
   });
 

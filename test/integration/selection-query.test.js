@@ -1,6 +1,5 @@
 const { describe, beforeEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const { MAX_SELECTION_QUERY_UNITS, getSelectionText } = require("../../lib/selection-query");
 
 describe("Selection-derived search fields", () => {
@@ -69,18 +68,14 @@ describe("Selection-derived search fields", () => {
     assert.equal(previous.mock.callCount(), 0);
     assert.equal(main.findView.findEditor.getText(), "keep");
     assert.equal(main.findView.replaceEditor.getText(), "keep replacement");
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        lumine.notifications.addWarning.mock.calls,
-        [
-          "Unable to use the search selection",
-          {
-            detail:
-              "The selection is too large for a search field.\n\nUse a shorter selection to fill this field. Searching within the full selection remains available.",
-            dismissable: true,
-          },
-        ],
-      ),
+    globalThis.assertCalledWith(
+      lumine.notifications.addWarning,
+      "Unable to use the search selection",
+      {
+        detail:
+          "The selection is too large for a search field.\n\nUse a shorter selection to fill this field. Searching within the full selection remains available.",
+        dismissable: true,
+      },
     );
     assert.ok(main.findView.refs.descriptionLabel.textContent.includes("too large"));
   });
@@ -102,10 +97,9 @@ describe("Selection-derived search fields", () => {
       assert.equal(read.mock.callCount(), 1);
       assert.equal(main.findView.findEditor.getText(), "keep");
       assert.ok(main.findView.refs.descriptionLabel.textContent.includes(message));
-      assert.deepEqual(
-        lumine.notifications.addWarning.mock.calls.map((call) => call.arguments),
-        [["Unable to use the search selection", { detail: message, dismissable: true }]],
-      );
+      assert.deepEqual(globalThis.callArgs(lumine.notifications.addWarning), [
+        ["Unable to use the search selection", { detail: message, dismissable: true }],
+      ]);
     } finally {
       editor.getSelectedText = getSelectedText;
     }
@@ -166,10 +160,7 @@ describe("Selection-derived search fields", () => {
     delete adapter.getSelectedBufferRange;
     assert.equal(getSelectionText(adapter, { singleLine: true, automatic: true }), "");
     assert.equal(getSelectionText(adapter), "first\nsecond");
-    assert.deepEqual(
-      read.mock.calls.map((call) => call.arguments),
-      [[], []],
-    );
+    assert.deepEqual(globalThis.callArgs(read), [[], []]);
   });
 
   it("starts a single search for each selection navigation", (t) => {
@@ -184,6 +175,6 @@ describe("Selection-derived search fields", () => {
     assert.equal(editor.getSelectedBufferRange().start.column, 8);
     main.findView.findPreviousSelected();
     assert.equal(search.mock.callCount(), 2);
-    assert.ok(editor.getSelectedBufferRange().start.column === 0);
+    assert.equal(editor.getSelectedBufferRange().start.column, 0);
   });
 });

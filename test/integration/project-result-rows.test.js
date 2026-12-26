@@ -90,10 +90,7 @@ describe("Project result rows", () => {
       assert.ok(previewReplacement.mock.callCount() < 100);
       const copy = t.mock.method(lumine.clipboard, "write", () => {});
       view.copyResult();
-      assert.deepEqual(
-        copy.mock.calls.map((call) => call.arguments),
-        [[lineText]],
-      );
+      assert.deepEqual(globalThis.callArgs(copy), [[lineText]]);
     },
   );
 
@@ -159,8 +156,8 @@ describe("Project result rows", () => {
     assert.ok(view.getScrollTop() > 0);
     await view.moveToTop();
     await etch.update(view);
-    assert.ok(view.getScrollTop() === 0);
-    assert.ok(view.selectedRowIndex === 0);
+    assert.equal(view.getScrollTop(), 0);
+    assert.equal(view.selectedRowIndex, 0);
   });
 
   it("uses cached row offsets for selection and paging until the result set changes", async (t) => {

@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -112,12 +111,7 @@ describe("Native project result boundaries", () => {
     lumine.commands.dispatch(view.element, "core:move-down");
     assert.equal(view.selectedRowIndex, 1);
     assert.equal(view.refs.listView.element.scrollTop, before);
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        reveal.mock.calls,
-        [view.refs.listView.element],
-      ),
-    );
+    globalThis.assertCalledWith(reveal, view.refs.listView.element);
     reveal.mock.resetCalls();
     view.element.dispatchEvent(new KeyboardEvent("keydown", { key: "q", bubbles: true }));
     assert.equal(reveal.mock.callCount(), 0);

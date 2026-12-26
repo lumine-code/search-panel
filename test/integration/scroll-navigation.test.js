@@ -40,7 +40,7 @@ describe("buffer result navigation scrolling", () => {
 
     lumine.config.set("editor.scrollZone", [30]);
     target.selectPrevious();
-    assert.ok(editor.getSelectedBufferRange().start.row === 0);
+    assert.equal(editor.getSelectedBufferRange().start.row, 0);
     assert.deepEqual(scrollRequests.at(-1).options.mode, [30, 30]);
   });
 
@@ -99,7 +99,7 @@ describe("buffer result navigation scrolling", () => {
     assert.deepEqual(scrollRequests.at(-1).options.mode, [0, 100]);
 
     adapterTarget.selectPrevious({ mode: "zone" });
-    assert.ok(editor.getSelectedBufferRange().start.row === 0);
+    assert.equal(editor.getSelectedBufferRange().start.row, 0);
     assert.deepEqual(scrollRequests.at(-1).options.mode, [15, 65]);
 
     adapterTarget.selectAll({ mode: "zone" });

@@ -1,6 +1,5 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const FindOptions = require("../../lib/find-options");
 const ProjectFindView = require("../../lib/project-find-view");
 
@@ -34,12 +33,7 @@ describe("project find options", () => {
 
     assert.equal(lumine.config.get("search-panel.enablePCRE2"), true);
     assert.ok(view.updateEngineOptionButtons.mock.callCount() > 0);
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        view.search.mock.calls,
-        [{ onlyRunIfActive: true }],
-      ),
-    );
+    globalThis.assertCalledWith(view.search, { onlyRunIfActive: true });
   });
 
   it("uses the visible path field for projectSearch when the path argument is omitted", async (t) => {
