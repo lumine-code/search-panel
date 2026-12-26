@@ -22,7 +22,11 @@ describe("Project replacement confirmation ownership", () => {
     main = pack.mainModule;
     main.createProjectFindView();
     view = main.projectFindView;
-    globalThis.attachToDOM(lumine.views.getView(lumine.workspace));
+    const workspace = lumine.views.getView(lumine.workspace);
+    if (!workspace.isConnected) {
+      document.body.appendChild(workspace);
+      t.after(() => workspace.remove());
+    }
     view.findEditor.setText("Alpha");
     view.pathsEditor.setText("a.txt");
     view.replaceEditor.setText("Changed");
@@ -112,14 +116,9 @@ describe("Project replacement confirmation ownership", () => {
     await lumine.views.getNextUpdatePromise();
     const pane = lumine.workspace.paneForURI("lumine://search-panel/project-results");
     const results = pane.itemForURI("lumine://search-panel/project-results");
-    const { items, itemComponent: RowView } = results.refs.resultsView.refs.listView;
-    const previews = [];
-    for (const item of items) {
-      const row = new RowView({ item });
-      const replacement = row.element.querySelector(".replacement");
-      if (replacement) previews.push(replacement.textContent);
-      await row.destroy();
-    }
+    const list = results.refs.resultsView.refs.listView.element;
+    await waitForFrames(() => list.querySelectorAll(".replacement").length === 2);
+    const previews = Array.from(list.querySelectorAll(".replacement"), (node) => node.textContent);
     assert.deepEqual(previews, ["[żółć:42:żółć=42:$]", "[e\u0301lan::e\u0301lan:$]"]);
 
     t.mock.method(lumine.window, "confirm", async () => 0);

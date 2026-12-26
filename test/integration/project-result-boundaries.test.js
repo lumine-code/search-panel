@@ -71,6 +71,101 @@ describe("Native project result boundaries", () => {
     await searchRows(3);
   });
 
+  it("holds the last complete rows without actions until the current scan publishes", async (t) => {
+    const view = await searchRows(3);
+    const { model, paneItem } = view;
+    const list = view.refs.listView.element;
+    await waitForFrames(() => list.querySelector(".match"));
+    const previous = list.querySelector(".match");
+    const title = paneItem.refs.previewCount.textContent;
+    const confirm = t.mock.method(view, "confirmResult", () => {});
+    const scans = [];
+    t.mock.method(lumine.workspace, "scan", (regex, options, publish) => {
+      const scan = Promise.withResolvers();
+      scan.promise.cancel = t.mock.fn();
+      scans.push({ ...scan, publish });
+      return scan.promise;
+    });
+
+    const first = model.search("first", "", "");
+    const next = model.search("next", "", "");
+    assert.equal(scans[0].promise.cancel.mock.callCount(), 1);
+    scans[0].resolve("cancelled");
+    await first;
+    await lumine.views.getNextUpdatePromise();
+    assert.equal(paneItem.element.getAttribute("aria-busy"), "true");
+    assert.equal(paneItem.element.classList.contains("no-results"), false);
+    assert.equal(paneItem.refs.previewCount.textContent, title);
+    assert.equal(list.querySelector(".match"), previous);
+    assert.equal(list.inert, true);
+    assert.equal(view.hasSelectedResult(), false);
+    previous.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+    assert.equal(confirm.mock.callCount(), 0);
+
+    scans[1].publish({
+      filePath: path.join(directory, "next.txt"),
+      matches: [
+        {
+          range: [
+            [0, 0],
+            [0, 4],
+          ],
+          lineText: "next",
+          matchText: "next",
+        },
+      ],
+    });
+    await waitForFrames(() => list.querySelector(".match")?.textContent === "next");
+    assert.equal(list.inert, false);
+    assert.equal(view.hasSelectedResult(), true);
+    assert.equal(paneItem.refs.previewCount.textContent, "1 result found in 1 file");
+    assert.equal(paneItem.element.getAttribute("aria-busy"), "true");
+    scans[1].resolve();
+    await next;
+    await lumine.views.getNextUpdatePromise();
+    assert.equal(paneItem.element.getAttribute("aria-busy"), "false");
+    assert.equal(paneItem.refs.progress.style.display, "none");
+  });
+
+  it("shows an empty state only after the current scan completes with zero matches", async (t) => {
+    const view = await searchRows(2);
+    const { model, paneItem } = view;
+    const list = view.refs.listView.element;
+    await waitForFrames(() => list.querySelector(".match"));
+    const scan = Promise.withResolvers();
+    scan.promise.cancel = () => scan.resolve("cancelled");
+    t.mock.method(lumine.workspace, "scan", () => scan.promise);
+    const request = model.search("missing", "", "");
+    await lumine.views.getNextUpdatePromise();
+    assert.equal(paneItem.element.classList.contains("no-results"), false);
+    assert.ok(list.querySelector(".match"));
+    scan.resolve();
+    await request;
+    await lumine.views.getNextUpdatePromise();
+    assert.equal(paneItem.element.classList.contains("no-results"), true);
+    assert.equal(list.querySelector(".match"), null);
+    assert.equal(list.inert, false);
+    assert.equal(paneItem.refs.progress.style.display, "none");
+  });
+
+  it("retires held rows on failure without calling the failed scan empty", async (t) => {
+    const view = await searchRows(2);
+    const { model, paneItem } = view;
+    const list = view.refs.listView.element;
+    const scan = Promise.withResolvers();
+    scan.promise.cancel = () => scan.resolve("cancelled");
+    t.mock.method(lumine.workspace, "scan", () => scan.promise);
+    const request = model.search("broken", "", "");
+    await lumine.views.getNextUpdatePromise();
+    scan.reject(new Error("scan failed"));
+    await assert.rejects(request, /scan failed/);
+    await lumine.views.getNextUpdatePromise();
+    assert.equal(list.querySelector(".match"), null);
+    assert.equal(list.inert, false);
+    assert.equal(paneItem.element.classList.contains("no-results"), false);
+    assert.equal(paneItem.element.getAttribute("aria-busy"), "false");
+  });
+
   it("replaces even the matches beyond a dense line's preview", async () => {
     const file = path.join(directory, "dense.txt");
     fs.writeFileSync(file, "needle ".repeat(128));
