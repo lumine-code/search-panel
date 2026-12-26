@@ -39,16 +39,8 @@ describe("Search adapter shortcut scope", () => {
       search: t.mock.fn(),
       getResultCount: () => 2,
       getCurrentResultIndex: () => -1,
-      selectNext: t.mock.fn(
-        ((value) => () => {
-          return value;
-        })({ found: true, wrapped: null }),
-      ),
-      selectPrevious: t.mock.fn(
-        ((value) => () => {
-          return value;
-        })({ found: true, wrapped: null }),
-      ),
+      selectNext: t.mock.fn(globalThis.mockResult.value({ found: true, wrapped: null })),
+      selectPrevious: t.mock.fn(globalThis.mockResult.value({ found: true, wrapped: null })),
       onDidUpdate: () => new Disposable(),
       onDidChangeCurrentResult: () => new Disposable(),
       deactivate: t.mock.fn(),

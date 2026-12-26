@@ -22,11 +22,7 @@ describe("project find options", () => {
     lumine.config.set("search-panel.enablePCRE2", false);
     const view = {
       updateEngineOptionButtons: t.mock.fn(),
-      search: t.mock.fn(
-        ((value) => () => {
-          return value;
-        })(Promise.resolve()),
-      ),
+      search: t.mock.fn(globalThis.mockResult.value(Promise.resolve())),
     };
 
     ProjectFindView.prototype.togglePCRE2Option.call(view);

@@ -363,13 +363,7 @@ describe("BufferSearch", () => {
       await model.search("targe[t]", { useRegex: true });
       assert.equal(model.getResultCount(), 1);
       const task = model.sessions[0].withSignal(new AbortController().signal);
-      testContext.mock.method(
-        model.sessions[0],
-        "withSignal",
-        ((value) => () => {
-          return value;
-        })(task),
-      );
+      testContext.mock.method(model.sessions[0], "withSignal", () => task);
       const replay = testContext.mock.method(task, "matches");
       await model.refreshViewport();
       assert.equal(model.error, null);
@@ -413,9 +407,7 @@ describe("BufferSearch", () => {
       const task = testContext.mock.method(
         model.sessions[0],
         "withSignal",
-        ((value) => () => {
-          return value;
-        })({
+        globalThis.mockResult.value({
           findNear: () => pending.promise,
         }),
       );

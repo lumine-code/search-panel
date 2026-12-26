@@ -5,13 +5,7 @@ describe("Owned find input teardown", () => {
 
   beforeEach(async (t) => {
     for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"])
-      t.mock.method(
-        lumine.shell,
-        method,
-        ((value) => () => {
-          return value;
-        })(Promise.resolve()),
-      );
+      t.mock.method(lumine.shell, method, globalThis.mockResult.value(Promise.resolve()));
     const openWindowResult = Promise.resolve();
     t.mock.method(lumine.application, "openWindow", () => openWindowResult);
     await lumine.packages.activatePackage("language-regex");

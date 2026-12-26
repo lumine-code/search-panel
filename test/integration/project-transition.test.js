@@ -124,14 +124,7 @@ describe("Search project transitions", () => {
     let releaseFirst;
     const firstPane = new Promise((resolve) => (releaseFirst = resolve));
     const lastPane = new Promise((resolve) => (release = resolve));
-    t.mock.method(
-      view,
-      "showResultPane",
-      (
-        (values) => () =>
-          values.shift()
-      )([firstPane, lastPane]),
-    );
+    t.mock.method(view, "showResultPane", globalThis.mockResult.sequence([firstPane, lastPane]));
     const scanResult4 = Object.assign(Promise.resolve(), { cancel() {} });
     const scans = t.mock.method(lumine.workspace, "scan", () => scanResult4);
     const first = view.search();

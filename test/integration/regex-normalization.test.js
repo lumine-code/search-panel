@@ -5,13 +5,7 @@ describe("Native buffer regex normalization", () => {
 
   beforeEach(async (t) => {
     for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"])
-      t.mock.method(
-        lumine.shell,
-        method,
-        ((value) => () => {
-          return value;
-        })(Promise.resolve()),
-      );
+      t.mock.method(lumine.shell, method, globalThis.mockResult.value(Promise.resolve()));
     const openWindowResult = Promise.resolve();
     t.mock.method(lumine.application, "openWindow", () => openWindowResult);
     t.mock.method(lumine.notifications, "beep", () => {});
