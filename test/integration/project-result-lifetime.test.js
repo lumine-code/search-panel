@@ -183,13 +183,79 @@ describe("Project search result publication boundaries", () => {
     await item.destruction;
     for (const release of releases) assert.equal(release.mock.callCount(), 1);
   });
-  it("renders a real invalid regex error as text", async () => {
+  it("reports invalid expressions in literal notification details and resets the panel", async (t) => {
+    const notify = t.mock.method(lumine.notifications, "addError", () => {});
     view.model.getFindOptions().set({ useRegex: true });
     view.findEditor.setText("<b>x</b>[");
     await view.search({});
-    assert.equal(view.refs.descriptionLabel.classList.contains("text-error"), true);
-    assert.equal(view.refs.descriptionLabel.querySelector("b"), null);
-    assert.ok(view.refs.descriptionLabel.textContent.includes("<b>x</b>"));
+    assert.equal(notify.mock.callCount(), 1);
+    const [title, options] = notify.mock.calls[0].arguments;
+    assert.equal(title, "Project search failed");
+    assert.ok(options.detail.includes("<b>x</b>"));
+    assert.equal(view.refs.descriptionLabel.textContent, "Find in Project");
+  });
+
+  it("reports skipped paths once, keeps matches and retries before allowing Replace All", async (t) => {
+    const notify = t.mock.method(lumine.notifications, "addError", () => {});
+    const confirm = t.mock.method(lumine.window, "confirm", async () => 1);
+    const scan = lumine.workspace.scan.bind(lumine.workspace);
+    const partial = t.mock.method(lumine.workspace, "scan", (regex, options, collect) => {
+      collect(null, new Error("broken [first].link"));
+      collect(null, new Error("broken <second>.link"));
+      return scan(regex, options, collect);
+    });
+    view.findEditor.setText("Alpha");
+    const pane = await view.showResultPane();
+    await view.confirm();
+    await lumine.views.getNextUpdatePromise();
+    assert.deepEqual(view.model.getPaths(), [a]);
+    assert.equal(notify.mock.callCount(), 1);
+    const [title, options] = notify.mock.calls[0].arguments;
+    assert.equal(title, "Project search is incomplete");
+    assert.ok(options.detail.includes("broken [first].link"));
+    assert.ok(options.detail.includes("broken <second>.link"));
+    assert.doesNotMatch(pane.element.textContent, /broken/);
+    assert.doesNotMatch(view.refs.descriptionLabel.textContent, /broken/);
+    assert.match(pane.refs.previewCount.textContent, /1 result.*incomplete/i);
+    assert.equal(view.canReplaceResults, false);
+    await view.replaceAll();
+    assert.equal(confirm.mock.callCount(), 0);
+
+    partial.mock.restore();
+    await view.confirm();
+    await lumine.views.getNextUpdatePromise();
+    assert.equal(view.model.searchErrors, null);
+    assert.doesNotMatch(pane.refs.previewCount.textContent, /incomplete/i);
+    assert.equal(view.canReplaceResults, true);
+    assert.equal(notify.mock.callCount(), 1);
+  });
+
+  it("distinguishes an incomplete search without matches from a successful empty search", async (t) => {
+    const notify = t.mock.method(lumine.notifications, "addError", () => {});
+    t.mock.method(lumine.workspace, "scan", (_regex, _options, collect) => {
+      collect(null, new Error("unreadable"));
+      return Promise.resolve();
+    });
+    view.findEditor.setText("missing");
+    const pane = await view.showResultPane();
+    await view.confirm();
+    await lumine.views.getNextUpdatePromise();
+    assert.equal(notify.mock.callCount(), 1);
+    assert.equal(pane.element.classList.contains("no-results"), false);
+    assert.match(pane.refs.previewCount.textContent, /incomplete/i);
+    assert.match(view.refs.descriptionLabel.textContent, /incomplete/i);
+  });
+
+  it("reports a rejected scan once without leaving a searching label", async (t) => {
+    const notify = t.mock.method(lumine.notifications, "addError", () => {});
+    t.mock.method(lumine.workspace, "scan", async () => {
+      throw new Error("invalid glob");
+    });
+    view.findEditor.setText("Alpha");
+    await view.confirm();
+    assert.equal(notify.mock.callCount(), 1);
+    assert.equal(notify.mock.calls[0].arguments[1].detail, "invalid glob");
+    assert.equal(view.refs.descriptionLabel.textContent, "Find in Project");
   });
   async function selectedMatch() {
     fs.writeFileSync(a, "first\nsecond\nAlpha\nlast\n");

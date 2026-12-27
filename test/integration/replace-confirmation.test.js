@@ -186,6 +186,7 @@ describe("Project replacement confirmation ownership", () => {
   });
 
   it("reports a file changed after preview and still replaces an unchanged file", async (t) => {
+    const notify = t.mock.method(lumine.notifications, "addError", () => {});
     fs.writeFileSync(a, "Alpha\nOld text\n");
     fs.writeFileSync(b, "Alpha\n");
     lumine.config.set("search-panel.searchContextLineCountAfter", 0);
@@ -204,6 +205,40 @@ describe("Project replacement confirmation ownership", () => {
     );
     assert.equal(fs.readFileSync(a, "utf8"), edited);
     assert.equal(fs.readFileSync(b, "utf8"), "Changed\n");
+    assert.equal(notify.mock.callCount(), 1);
+    assert.ok(notify.mock.calls[0].arguments[1].detail.includes(a));
+    const pane = await view.showResultPane();
+    assert.equal(pane.element.querySelector(".error-list"), null);
+  });
+
+  it("reports a failed worker and refreshes the preview from disk", async (t) => {
+    const notify = t.mock.method(lumine.notifications, "addError", () => {});
+    t.mock.method(lumine.window, "confirm", async () => 0);
+    t.mock.method(lumine.workspace, "replaceSearchResults", async () => {
+      fs.writeFileSync(a, "Changed\n");
+      throw new Error("worker stopped");
+    });
+    await view.replaceAll();
+    assert.equal(notify.mock.callCount(), 1);
+    assert.equal(notify.mock.calls[0].arguments[1].detail, "worker stopped");
+    assert.equal(view.model.getMatchCount(), 0);
+    assert.equal(view.refs.replacmentInfoBlock.style.display, "none");
+    assert.equal(view.canReplaceResults, false);
+  });
+
+  it("clears obsolete results and reports a failed scan after a successful write", async (t) => {
+    const notify = t.mock.method(lumine.notifications, "addError", () => {});
+    t.mock.method(lumine.window, "confirm", async () => 0);
+    t.mock.method(lumine.workspace, "scan", async () => {
+      throw new Error("refresh failed");
+    });
+    await view.replaceAll();
+    assert.equal(fs.readFileSync(a, "utf8"), "Changed\n");
+    assert.equal(notify.mock.callCount(), 1);
+    assert.equal(notify.mock.calls[0].arguments[1].detail, "refresh failed");
+    assert.equal(view.model.getMatchCount(), 0);
+    assert.equal(view.refs.descriptionLabel.textContent, "Find in Project");
+    assert.equal(view.canReplaceResults, false);
   });
 
   async function holdConfirmation(t, change) {
