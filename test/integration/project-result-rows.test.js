@@ -206,6 +206,148 @@ describe("Project result rows", () => {
     assert.equal(view.selectedRow().group.data.filePath, "first.txt");
   });
 
+  async function showLongPreviews(
+    t,
+    { replacement = false, font = "monospace", suffix = "; " } = {},
+  ) {
+    const matches = [];
+    for (let row = 0; row < 180; row++) {
+      const unit = "symbol = " + String(row).padStart(5, "0") + suffix;
+      const lineText = unit.repeat(64);
+      for (let i = 0; i < 64; i++) {
+        const start = i * unit.length;
+        matches.push({
+          range: [
+            [row, start],
+            [row, start + 6],
+          ],
+          matchText: "symbol",
+          lineText,
+        });
+      }
+    }
+    const styles = lumine.styles.addStyleSheet(
+      `.result-scroll-test .preview {
+         font-family: ${font};
+         font-size: 13px;
+         white-space: pre;
+         letter-spacing: normal;
+       }`,
+      { priority: 10 },
+    );
+    t.after(() => styles.dispose());
+    view.element.classList.add("result-scroll-test");
+    if (replacement) model.getFindOptions().set({ replacePattern: "next" });
+    await view.didAddResult({
+      result: Result.create({
+        filePath: "long.txt",
+        matches,
+        previewReplacement: (index, replacement) => replacement + (index % 64),
+      }),
+    });
+    const list = view.refs.listView;
+    const port = list.element;
+    port.classList.add("result-scroll-test");
+    await etch.update(list);
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    const jump = (line) => {
+      port.scrollTop = list.itemOffsets[line + 1];
+      list.updateViewport();
+      return port.querySelector('[data-match-line-number="' + line + '"] .preview');
+    };
+    return { list, port, jump };
+  }
+
+  it("keeps all preview text and visible hits during a jump and restores styling at rest", async (t) => {
+    const { port, jump } = await showLongPreviews(t);
+    const preview = jump(80);
+    const fullLine = "symbol = 00080; ".repeat(64);
+    assert.equal(preview.textContent, fullLine);
+    const hits = () => Array.from(preview.querySelectorAll(".match"));
+    const visible = () => {
+      const edge = port.getBoundingClientRect().right;
+      return hits()
+        .map((span) => span.getBoundingClientRect())
+        .filter((rect) => rect.left < edge)
+        .map((rect) => [rect.left, rect.top, rect.width]);
+    };
+    assert.ok(hits().length < 64);
+    assert.ok(hits().at(-1).getBoundingClientRect().left > port.getBoundingClientRect().right);
+    const before = visible();
+    const width = port.scrollWidth;
+    assert.ok(before.length > 0);
+    const top = port.scrollTop;
+    const first = hits()[0];
+    await globalThis.conditionPromise(
+      () => hits().length === 64,
+      "restore offscreen search decorations",
+    );
+    assert.equal(preview.textContent, fullLine);
+    assert.deepEqual(visible(), before);
+    // Only the far edge of the unstyled text run can round differently.
+    // The visible hit rectangles and scroll position must be identical.
+    assert.ok(Math.abs(port.scrollWidth - width) <= 1);
+    assert.equal(hits()[0], first);
+    assert.equal(port.scrollTop, top);
+    assert.equal(port.scrollLeft, 0);
+  });
+
+  it("restores every replacement before a horizontal reveal in the same frame", async (t) => {
+    const { list, port, jump } = await showLongPreviews(t, { replacement: true });
+    const preview = jump(88);
+    const text = Array.from({ length: 64 }, (_, i) => "symbolnext" + i + " = 00088; ").join("");
+    assert.equal(preview.textContent, text);
+    assert.ok(preview.querySelectorAll(".replacement").length < 64);
+    port.scrollLeft = 2400;
+    assert.ok(port.scrollLeft > 0);
+    list.updateViewport();
+    assert.equal(preview.querySelectorAll(".match").length, 64);
+    assert.equal(preview.querySelectorAll(".replacement").length, 64);
+    assert.equal(preview.textContent, text);
+    const next = jump(18);
+    assert.equal(next.querySelectorAll(".replacement").length, 64);
+    assert.equal(next.querySelectorAll(".replacement")[55].textContent, "next55");
+    assert.equal(port.scrollLeft, 2400);
+  });
+
+  it("keeps the final character reachable on an immediate jump to the right edge", async (t) => {
+    const { list, port, jump } = await showLongPreviews(t);
+    const preview = jump(96);
+    assert.ok(preview.querySelectorAll(".match").length < 64);
+    port.scrollLeft = port.scrollWidth;
+    list.updateViewport();
+    assert.equal(preview.querySelectorAll(".match").length, 64);
+    assert.equal(port.scrollLeft + port.clientWidth, port.scrollWidth);
+    const last = preview.querySelectorAll(".match")[63].getBoundingClientRect();
+    const bounds = port.getBoundingClientRect();
+    assert.ok(last.left >= bounds.left && last.right <= bounds.right);
+  });
+
+  it("keeps variable-width fonts fully decorated even on distant jumps", async (t) => {
+    const { jump } = await showLongPreviews(t, { font: "serif" });
+    assert.equal(jump(110).querySelectorAll(".match").length, 64);
+  });
+
+  it("keeps all hits on lines containing tabs or variable-width characters", async (t) => {
+    const { jump } = await showLongPreviews(t, { suffix: "\tź🐈 " });
+    const preview = jump(120);
+    assert.equal(preview.querySelectorAll(".match").length, 64);
+    assert.equal(preview.textContent, "symbol = 00120\tź🐈 ".repeat(64));
+  });
+
+  it("cancels a pending restoration on destruction", async (t) => {
+    const { list, jump } = await showLongPreviews(t);
+    assert.ok(jump(104).querySelectorAll(".match").length < 64);
+    const timer = list.restoreTimer;
+    assert.notEqual(timer, null);
+    const clear = t.mock.method(list.element.ownerDocument.defaultView, "clearTimeout");
+    await view.destroy();
+    view = null;
+    assert.ok(clear.mock.calls.some((call) => call.arguments[0] === timer));
+    assert.equal(list.restoreTimer, null);
+  });
+
   it("keeps a distant match visible without cutting through a surrogate pair", async () => {
     const prefix = "A".repeat(3000) + "🦉" + "B".repeat(1023);
     const lineText = prefix + "hit" + "🐈".repeat(3000);

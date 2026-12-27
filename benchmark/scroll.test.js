@@ -81,15 +81,30 @@ for (const density of [1, 16, 32, 64]) {
         intervals.push(now - previous);
         previous = now;
       }
+      observer.disconnect();
+      const duringScroll = port.querySelectorAll("*").length;
+      const scrollWidth = port.scrollWidth;
+      const position = port.scrollTop;
+      await globalThis.conditionPromise(
+        () => view.restoreTimer == null,
+        "preview highlights to settle",
+      );
+      assert.equal(port.scrollTop, position);
+      assert.ok(Math.abs(port.scrollWidth - scrollWidth) <= 1);
+      for (const row of port.querySelectorAll(".match-row"))
+        assert.equal(row.querySelectorAll(".match").length, density);
       console.log(
         "SEARCH_SCROLL=" +
           JSON.stringify({
             density,
             added,
+            duringScroll,
+            widthChange: port.scrollWidth - scrollWidth,
             nodes: port.querySelectorAll("*").length,
             layoutP95: percentile(costs, 0.95),
             frameP95: percentile(intervals, 0.95),
             frameP99: percentile(intervals, 0.99),
+            longestFrame: Math.max(...intervals),
             over20ms: intervals.filter((ms) => ms > 20).length,
           }),
       );
