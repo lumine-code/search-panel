@@ -293,6 +293,23 @@ describe("Project result rows", () => {
     assert.equal(port.scrollLeft, 0);
   });
 
+  it("updates short scroll steps without reassigning a menu's row", async (t) => {
+    const { list, port, jump } = await showLongPreviews(t);
+    const first = jump(80);
+    await globalThis.conditionPromise(() => first.querySelectorAll(".match").length === 64);
+    const held = port.querySelector('[data-match-line-number="83"]');
+    assert.ok(held);
+    held.setAttribute("data-context-menu-hover", "");
+    const next = jump(82);
+    assert.ok(next.querySelectorAll(".match").length < 64);
+    assert.equal(next.textContent, "symbol = 00082; ".repeat(64));
+    assert.equal(held.isConnected, true);
+    assert.equal(held.dataset.matchLineNumber, "83");
+    assert.equal(held.querySelector(".preview").textContent, "symbol = 00083; ".repeat(64));
+    assert.equal(port.querySelectorAll('[data-match-line-number="83"]').length, 1);
+    assert.ok(list.start < 83);
+  });
+
   it("restores every replacement before a horizontal reveal in the same frame", async (t) => {
     const { list, port, jump } = await showLongPreviews(t, { replacement: true });
     const preview = jump(88);

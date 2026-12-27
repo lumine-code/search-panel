@@ -10,8 +10,15 @@ const percentile = (values, fraction) =>
 
 // Keep line length and viewport fixed while varying highlight density.
 // Measure synchronous layout separately from the browser's frame intervals.
-for (const density of [1, 16, 32, 64]) {
-  it("reports scrolling with " + density + " hits per line", { timeout: 30000 }, async () => {
+for (const [density, step] of [
+  [1, 480],
+  [16, 480],
+  [32, 480],
+  [64, 120],
+  [64, 480],
+]) {
+  const name = "reports " + step + "px steps with " + density + " hits per line";
+  it(name, { timeout: 30000 }, async () => {
     const stylesheet = lumine.themes.requireStylesheet(
       require.resolve("../styles/search-panel.css"),
     );
@@ -68,7 +75,7 @@ for (const density of [1, 16, 32, 64]) {
       let previous = await frame();
       for (let i = 0; i < 60; i++) {
         const start = performance.now();
-        port.scrollTop = (i < 40 ? i : 80 - i) * 480;
+        port.scrollTop = (i < 40 ? i : 80 - i) * step;
         view.updateViewport();
         port.getBoundingClientRect();
         costs.push(performance.now() - start);
@@ -97,6 +104,7 @@ for (const density of [1, 16, 32, 64]) {
         "SEARCH_SCROLL=" +
           JSON.stringify({
             density,
+            step,
             added,
             duringScroll,
             widthChange: port.scrollWidth - scrollWidth,
