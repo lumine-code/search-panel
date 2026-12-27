@@ -280,6 +280,53 @@ describe("Search command availability", () => {
     }
   });
 
+  it("keeps the current search target when an incoming provider fails during registration", (t) => {
+    const root = path.join(process.cwd(), "project");
+    t.mock.method(lumine.project, "getPaths", () => [root]);
+    const target = document.createElement("button");
+    lumine.workspace.getElement().append(target);
+    t.after(() => target.remove());
+    const provider = main.consumeTreeViewSelection({
+      getEntryForTarget: () => ({ path: root, kind: "directory" }),
+    });
+    t.after(() => provider.dispose());
+    const failure = new Error("Cannot refresh commands");
+    const refresh = t.mock.method(lumine.commands, "invalidateAvailability", () => {
+      throw failure;
+    });
+    try {
+      assert.throws(
+        () =>
+          main.consumeTreeViewSelection({
+            getEntryForTarget: () => ({ kind: "synthetic-root", path: null }),
+          }),
+        (error) => error === failure,
+      );
+    } finally {
+      refresh.mock.restore();
+    }
+    assert.equal(
+      lumine.commands.canDispatch(target, "search-panel:project-show-in-current-directory"),
+      true,
+    );
+    assert.equal(main.runtime, null);
+  });
+
+  it("ignores a tree subscription released after a new search activation", async () => {
+    const old = main.consumeTreeViewSelection({});
+    await lumine.packages.deactivatePackage("search-panel");
+    main = (await lumine.packages.activatePackage("search-panel")).mainModule;
+    const current = {};
+    const registration = main.consumeTreeViewSelection(current);
+    try {
+      old.dispose();
+      assert.equal(main.treeViewSelection, current);
+    } finally {
+      registration.dispose();
+    }
+    assert.equal(main.treeViewSelection, null);
+  });
+
   it("keeps the connected tree provider when an independent registration is withdrawn", (t) => {
     const command = "search-panel:project-show-in-current-directory";
     const root = path.join(process.cwd(), "project");
