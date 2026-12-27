@@ -50,8 +50,8 @@ describe("document find panels in editor windows", () => {
     assert.equal(control.isFindVisible(mainWindow), true);
     assert.equal(control.isFindVisible(extra), true);
     assert.deepEqual(globalThis.callArgs(changed), [[true]]);
-    assert.equal(mainWindow.getElement().classList.contains("find-visible"), true);
-    assert.equal(extra.getElement().classList.contains("find-visible"), true);
+    assert.equal(mainWindow.getElement().hasAttribute("data-find-visible"), true);
+    assert.equal(extra.getElement().hasAttribute("data-find-visible"), true);
 
     await control.search("alpha");
     updated.mock.resetCalls();
@@ -74,9 +74,69 @@ describe("document find panels in editor windows", () => {
     assert.deepEqual(globalThis.callArgs(changed), [[true], [false]]);
     assert.equal(control.isFindVisible(extra), false);
     assert.equal(control.isFindVisible(), true);
-    assert.equal(mainWindow.getElement().classList.contains("find-visible"), true);
-    assert.equal(extra.getElement().classList.contains("find-visible"), false);
+    assert.equal(mainWindow.getElement().hasAttribute("data-find-visible"), true);
+    assert.equal(extra.getElement().hasAttribute("data-find-visible"), false);
   });
+
+  it("switches find modes without invalidating the workspace class tree", async () => {
+    const root = lumine.workspace.getElement();
+    await lumine.workspace.open();
+    const control = getControl();
+    control.showProjectFind();
+    assert.ok(root.hasAttribute("data-find-visible"));
+    assert.ok(!root.classList.contains("find-visible"));
+    control.showFind();
+    assert.equal(control.isProjectFindVisible(), false);
+    assert.ok(root.hasAttribute("data-find-visible"));
+    control.hideFind();
+    assert.ok(!root.hasAttribute("data-find-visible"));
+    control.showProjectFind();
+    control.hideProjectFind();
+    assert.ok(!root.hasAttribute("data-find-visible"));
+  });
+
+  it("falls back to plain text when the regex grammars are unavailable", async (t) => {
+    await lumine.packages.activatePackage("language-text");
+    const { grammars, packages } = lumine;
+    const original = grammars.grammarForId.bind(grammars);
+    t.mock.method(grammars, "grammarForId", (id) =>
+      id === "source.regexp" || id === "source.regexp.replacement" ? undefined : original(id),
+    );
+    const control = getControl();
+    control.showFind();
+    control.showProjectFind();
+    const main = packages.getActivePackage("search-panel").mainModule;
+    main.findOptions.set({ useRegex: true });
+    assert.equal(main.findOptions.useRegex, true);
+    for (const view of [main.findView, main.projectFindView]) {
+      assert.equal(view.findEditor.getGrammar().scopeName, "text.plain");
+      assert.equal(view.replaceEditor.getGrammar().scopeName, "text.plain");
+    }
+  });
+
+  for (const mode of ["day", "night"]) {
+    it(`keeps project search buttons flat and distinguishable in One ${mode}`, async (t) => {
+      lumine.config.set("theme.mode", mode);
+      lumine.config.set("theme." + mode, [`one-${mode}-ui`, `one-${mode}-syntax`]);
+      lumine.packages.loadPackage("one-theme");
+      await lumine.themes.activateThemes();
+      t.after(() => lumine.themes.deactivateThemes());
+      const root = lumine.workspace.getElement();
+      const control = getControl();
+      control.showProjectFind();
+      const buttons = root.querySelectorAll(".search-panel-project .btn-group > .btn");
+      assert.ok(buttons.length > 0);
+      for (const button of buttons) assert.equal(getComputedStyle(button).backgroundImage, "none");
+      const option = root.querySelector(".search-panel-project .option-regex");
+      const initial = getComputedStyle(option).backgroundColor;
+      option.click();
+      await globalThis.conditionPromise(() => getComputedStyle(option).backgroundColor !== initial);
+      option.click();
+      control.showFind();
+      const regular = root.querySelector(".search-panel-editor .btn:not(.selected)");
+      assert.match(getComputedStyle(regular).backgroundImage, /linear-gradient/);
+    });
+  }
 
   it("keeps explicitly scoped adapter lookups independent across editor windows", async (t) => {
     const workspace = lumine.workspace;

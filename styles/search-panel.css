@@ -21,7 +21,7 @@ lumine-text-editor {
   }
 }
 
-lumine-workspace.find-visible {
+lumine-workspace[data-find-visible] {
   lumine-text-editor {
     .find-result,
     .current-result {
@@ -242,6 +242,16 @@ lumine-workspace.find-visible {
 
 /* Project find and replace */
 .search-panel-project {
+  /* The first paint of One's rounded gradient buttons can stall the GPU
+     through the next switch. Keep the theme's borders and state colors. */
+  :where(.theme-one-day-ui, .theme-one-night-ui) & .btn-group > .btn {
+    background-image: none;
+
+    &:hover:not(:active, .selected) {
+      background-color: var(--button-background-color-hover);
+    }
+  }
+
   .header,
   .input-block {
     min-width: calc(var(--ui-unit) * 15);
