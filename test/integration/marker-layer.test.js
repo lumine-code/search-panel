@@ -183,6 +183,54 @@ describe("search-panel marker layer", () => {
     assert.deepEqual(layer.items, []);
   });
 
+  it("clears outgoing results once and skips unrelated inactive editors", async (t) => {
+    markResults([
+      [2, 0],
+      [2, 5],
+    ]);
+    emitUpdate();
+    assert.equal(layer.items.length, 1);
+    const active = await lumine.workspace.open();
+    const next = makeLayer(t, active);
+    t.after(() => next.disposables.dispose());
+    emitUpdate();
+    assert.deepEqual(layer.items, []);
+    layer.update.mock.resetCalls();
+    next.update.mock.resetCalls();
+    emitUpdate();
+    assert.equal(layer.update.mock.callCount(), 0);
+    assert.equal(next.update.mock.callCount(), 1);
+    lumine.workspace.getCenter().getActivePane().activateItem(editor);
+    assert.deepEqual(layer.items, [{ row: 2, end: 2 }]);
+  });
+
+  it("refreshes the selected editor in each window and clears a replaced selection", async (t) => {
+    const extra = await lumine.workspace.openEditorWindow({ show: false });
+    const pane = extra.getEditorContainer().getActivePane();
+    const other = lumine.workspace.buildTextEditor();
+    other.setText("match");
+    pane.activateItem(other);
+    const second = makeLayer(t, other);
+    t.after(() => second.disposables.dispose());
+    const results = other.addMarkerLayer();
+    results.markScreenRange([
+      [0, 0],
+      [0, 5],
+    ]);
+    service.markerLayers.set(other, results);
+    markResults([
+      [3, 0],
+      [3, 5],
+    ]);
+    emitUpdate();
+    assert.deepEqual(layer.items, [{ row: 3, end: 3 }]);
+    assert.deepEqual(second.items, [{ row: 0, end: 0 }]);
+    pane.activateItem(lumine.workspace.buildTextEditor());
+    emitUpdate();
+    assert.deepEqual(layer.items, [{ row: 3, end: 3 }]);
+    assert.deepEqual(second.items, []);
+  });
+
   it("clears the layers and stops updating once the consumer is disposed", () => {
     markResults([
       [2, 0],
