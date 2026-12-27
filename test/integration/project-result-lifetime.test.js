@@ -167,21 +167,21 @@ describe("Project search result publication boundaries", () => {
     options.set({ caseSensitive: !options.caseSensitive });
     assert.equal(update.mock.callCount(), 0);
   });
-  it("disconnects its real native results observer when the Core pane closes", async (t) => {
-    const NativeObserver = window.ResizeObserver;
-    const observers = [];
-    t.mock.method(window, "ResizeObserver", function (callback) {
-      const observer = new NativeObserver(callback);
-      t.mock.method(observer, "disconnect");
-      observers.push(observer);
-      return observer;
-    });
+  it("disconnects both native result observers when the pane closes", async (t) => {
     const item = await view.showResultPane();
     const pane = lumine.workspace.paneForItem(item);
-    assert.ok(observers.length > 0);
+    // The window can also create scrollbars for panels that stay open.
+    // Track the two observers owned by this item before it leaves the pane.
+    const results = item.refs.resultsView;
+    const observers = [results.resizeObserver, results.refs.listView.resizeObserver];
+    assert.notEqual(observers[0], observers[1]);
+    const releases = observers.map((observer) => {
+      assert.ok(observer instanceof window.ResizeObserver);
+      return t.mock.method(observer, "disconnect");
+    });
     await pane.destroyItem(item, true);
     await item.destruction;
-    for (const observer of observers) assert.ok(observer.disconnect.mock.callCount() > 0);
+    for (const release of releases) assert.equal(release.mock.callCount(), 1);
   });
   it("renders a real invalid regex error as text", async () => {
     view.model.getFindOptions().set({ useRegex: true });
