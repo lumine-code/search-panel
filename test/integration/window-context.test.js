@@ -26,6 +26,47 @@ describe("document find panels in editor windows", () => {
     return control;
   }
 
+  for (const [action, close] of [
+    ["showFind", "hideFind"],
+    ["showProjectFind", "hideProjectFind"],
+  ]) {
+    it(`keeps focus on a different control during ${close}`, async (t) => {
+      const workspace = lumine.workspace.getElement();
+      const editor = await lumine.workspace.open();
+      const control = getControl();
+      const outside = document.createElement("button");
+      globalThis.attachToDOM(outside);
+      control[action]();
+      outside.focus();
+      const focus = t.mock.method(workspace, "focus");
+      control[close]();
+      assert.equal(focus.mock.callCount(), 0);
+      assert.ok(document.activeElement === outside);
+      assert.equal(workspace.hasAttribute("data-find-visible"), false);
+      control[action]();
+      editor.getElement().focus();
+      focus.mock.resetCalls();
+      control[close]();
+      assert.equal(focus.mock.callCount(), 0);
+      assert.ok(editor.getElement().contains(document.activeElement));
+    });
+
+    it(`returns focus to the editor during ${close} from the field or body`, async () => {
+      const editor = await lumine.workspace.open();
+      const control = getControl();
+      for (const blur of [false, true]) {
+        control[action]();
+        assert.ok(!editor.getElement().contains(document.activeElement));
+        if (blur) {
+          document.activeElement.blur();
+          assert.ok(document.activeElement === document.body);
+        }
+        control[close]();
+        assert.ok(editor.getElement().contains(document.activeElement));
+      }
+    });
+  }
+
   it("uses the supplied window for options, visibility, search, events and commands", async (t) => {
     const workspace = lumine.workspace;
     const mainWindow = workspace.getMainWindow();
