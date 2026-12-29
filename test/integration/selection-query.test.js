@@ -74,7 +74,7 @@ describe("Selection-derived search fields", () => {
       {
         detail:
           "The selection is too large for a search field.\n\nUse a shorter selection to fill this field. Searching within the full selection remains available.",
-        dismissable: true,
+        persistent: true,
       },
     );
     assert.ok(main.findView.refs.descriptionLabel.textContent.includes("too large"));
@@ -98,7 +98,7 @@ describe("Selection-derived search fields", () => {
       assert.equal(main.findView.findEditor.getText(), "keep");
       assert.ok(main.findView.refs.descriptionLabel.textContent.includes(message));
       assert.deepEqual(globalThis.callArgs(lumine.notifications.addWarning), [
-        ["Unable to use the search selection", { detail: message, dismissable: true }],
+        ["Unable to use the search selection", { detail: message, persistent: true }],
       ]);
     } finally {
       editor.getSelectedText = getSelectedText;
