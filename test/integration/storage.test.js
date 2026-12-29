@@ -71,6 +71,86 @@ describe("search preference storage", () => {
     assert.equal(main.findOptions.pathsPattern, "lib/**");
   });
 
+  it("applies both initial snapshots in one update before refreshing a window", async (t) => {
+    await main.globalState.update("options", { caseSensitive: true });
+    await main.workspaceState.update("patterns", { pathsPattern: "src/**" });
+    main.ensureRuntime();
+    const options = new main.runtime.FindOptions({ caseSensitive: false });
+    const set = t.mock.method(options, "set");
+    const seen = [];
+    const subscription = main.observeOptions(options, () =>
+      seen.push([options.caseSensitive, options.pathsPattern]),
+    );
+    try {
+      assert.equal(set.mock.callCount(), 1);
+      assert.deepEqual(seen, [[true, "src/**"]]);
+    } finally {
+      subscription.dispose();
+    }
+  });
+
+  it("does not reread both stores or replay committed drafts into the originating window", async (t) => {
+    main.ensureRuntime();
+    const peer = new main.runtime.FindOptions();
+    const binding = main.observeOptions(peer);
+    try {
+      const readGlobal = t.mock.method(main.globalState, "get");
+      const readProject = t.mock.method(main.workspaceState, "get");
+      const local = t.mock.method(main.findOptions, "set");
+      const remote = t.mock.method(peer, "set");
+      for (let i = 0; i < 32; i++) main.findOptions.set({ replacePattern: "draft" + i });
+      await main.workspaceState.update("flush", true);
+      assert.equal(readGlobal.mock.callCount(), 0);
+      assert.equal(readProject.mock.callCount(), 0);
+      assert.equal(local.mock.callCount(), 32);
+      assert.equal(remote.mock.callCount(), 32);
+      assert.equal(peer.replacePattern, "draft31");
+
+      main.findOptions.set({ pathsPattern: "src/**" });
+      peer.set({ replacePattern: "peer" });
+      await main.workspaceState.update("flush", false);
+      for (const options of [main.findOptions, peer]) {
+        assert.equal(options.pathsPattern, "src/**");
+        assert.equal(options.replacePattern, "peer");
+      }
+    } finally {
+      binding.dispose();
+    }
+  });
+
+  it("releases a no-op edit without an echo and reconciles failed edits against the latest commit", async (t) => {
+    main.ensureRuntime();
+    const { workspaceState, findOptions } = main;
+    await workspaceState.update("patterns", { replacePattern: "original" });
+    const first = Promise.withResolvers();
+    const noop = Promise.withResolvers();
+    const failure = Promise.withResolvers();
+    const writes = [first, noop, failure];
+    t.mock.method(workspaceState, "mutate", () => writes.shift().promise);
+    const report = t.mock.method(lumine.notifications, "addError", () => {});
+
+    findOptions.set({ replacePattern: "draft" });
+    findOptions.set({ replacePattern: "original" });
+    noop.resolve();
+    await globalThis.flushMicrotasks();
+    await workspaceState.update("patterns", { replacePattern: "peer" });
+    assert.equal(findOptions.replacePattern, "peer");
+
+    findOptions.set({ replacePattern: "pending" });
+    first.resolve();
+    await globalThis.flushMicrotasks();
+    await workspaceState.update("patterns", { replacePattern: "latest", pathsPattern: "lib/**" });
+    assert.equal(findOptions.replacePattern, "pending");
+    assert.equal(findOptions.pathsPattern, "lib/**");
+    failure.reject(new Error("storage failure"));
+    await globalThis.flushMicrotasks();
+    assert.equal(findOptions.replacePattern, "latest");
+    assert.equal(findOptions.pathsPattern, "lib/**");
+    globalThis.assertCalledWith(report, "Unable to save search preferences", {
+      detail: "storage failure",
+    });
+  });
+
   it("updates live models when stored preferences change", async () => {
     main.ensureRuntime();
     const options = main.findOptions;
