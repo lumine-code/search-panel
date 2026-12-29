@@ -74,6 +74,73 @@ describe("search panel feedback", () => {
     assert.ok(project.findEditor.element.hasFocus());
   });
 
+  it("reselects an unchanged seed without blurring the input or rewriting its text", (t) => {
+    const source = lumine.workspace.getActiveTextEditor();
+    source.setSelectedBufferRange([
+      [0, 0],
+      [0, 3],
+    ]);
+    for (const [command, editor] of [
+      ["showProjectFind", project.findEditor],
+      ["showReplace", find.replaceEditor],
+      ["showFind", find.findEditor],
+    ]) {
+      control[command]();
+      editor.setCursorBufferPosition([0, 1]);
+      const input = editor.element.getInputElement();
+      const blur = t.mock.fn();
+      input.addEventListener("blur", blur);
+      const write = t.mock.method(editor, "setText");
+      try {
+        control[command]();
+        assert.ok(document.activeElement === input, "Keep focus in the search input");
+        assert.equal(blur.mock.callCount(), 0);
+        assert.equal(write.mock.callCount(), 0);
+        assert.equal(editor.getSelectedText(), "hit");
+      } finally {
+        input.removeEventListener("blur", blur);
+        write.mock.restore();
+      }
+    }
+    source.setSelectedBufferRange([
+      [0, 4],
+      [0, 8],
+    ]);
+    control.showFind();
+    assert.equal(find.findEditor.getSelectedText(), "here");
+  });
+
+  it("keeps the active search input focused through repeated result navigation", async (t) => {
+    await find.search("hit");
+    const input = find.findEditor.element.getInputElement();
+    const blur = t.mock.fn();
+    input.addEventListener("blur", blur);
+    try {
+      await find.findNext();
+      assert.equal(lumine.workspace.getActiveTextEditor().getSelectedText(), "hit");
+      await find.findPrevious();
+      assert.ok(document.activeElement === input, "Keep keyboard input in Find");
+      assert.equal(blur.mock.callCount(), 0);
+    } finally {
+      input.removeEventListener("blur", blur);
+    }
+  });
+
+  it("does not navigate a new tab when a synchronous replacement triggers a switch", async (t) => {
+    const source = lumine.workspace.getActiveTextEditor();
+    const pane = lumine.workspace.paneForItem(source);
+    const other = lumine.workspace.buildTextEditor();
+    other.setText("hit on the other tab");
+    await find.search("hit");
+    find.replaceEditor.setText("changed");
+    const lease = source.getBuffer().onDidChangeText(() => pane.activateItem(other));
+    t.after(() => lease.dispose());
+    await find.replaceNext();
+    assert.match(source.getText(), /changed/);
+    assert.ok(pane.getActiveItem() === other, "The listener switched to the new tab");
+    assert.equal(other.getSelectedText(), "");
+  });
+
   it("leaves options and the project status intact while drafting patterns", (t) => {
     const changes = new MutationObserver(() => {});
     t.after(() => changes.disconnect());
