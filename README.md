@@ -97,6 +97,7 @@ Both find panels share a `search-panel` root class (`search-panel-editor` and `s
 
 ## Services
 
+- `tree-view.sorting`: consumed to order file groups after a project search or when you choose Sort by File.
 - [`search.control`](docs/search.control.md): provided to expose find options, panel visibility controls, and programmatic search triggers.
 - `marker.layer`: provided to draw the search results on the editor's overview maps (scrollbar, minimap).
 - `autocomplete.watch-editor`: consumed to enable autocompletion in the find fields.

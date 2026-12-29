@@ -31,6 +31,7 @@ describe("Project result rows", () => {
     model = new ResultsModel(
       new FindOptions({ leadingContextLineCount: 0, trailingContextLineCount: 0 }),
     );
+    model.sorting = {};
     view = new ResultsView({ model });
     view.element.style.height = "160px";
     view.element.style.width = "640px";
@@ -41,6 +42,32 @@ describe("Project result rows", () => {
   afterEach(async () => {
     await view?.destroy();
     model?.destroy();
+  });
+
+  it("sorts completed scans once and ignores an older order after a new scan", async (t) => {
+    const pending = Promise.withResolvers();
+    const sort = t.mock.fn(() => pending.promise);
+    model.sorting.current = { sortProjectPaths: sort };
+    model.inProgressSearchPromise = Promise.resolve();
+    await view.didAddResult({ result: result("a", 2) });
+    await view.didAddResult({ result: result("b", 1) });
+    assert.equal(sort.mock.callCount(), 0);
+    model.inProgressSearchPromise = null;
+    model.emitter.emit("did-finish-searching");
+    await Promise.resolve();
+    assert.equal(sort.mock.callCount(), 1);
+    const [groups, options] = sort.mock.calls[0].arguments;
+    assert.equal(options.getPath(groups[1]), "b");
+    view.didClearSearchState();
+    pending.resolve(groups.toReversed());
+    await Promise.resolve();
+    assert.equal(options.signal.aborted, true);
+    assert.deepEqual(view.resultRowGroups, []);
+    sort.mock.mockImplementation(async (items) => items.toReversed());
+    await view.didAddResult({ result: result("c", 1) });
+    await view.didAddResult({ result: result("d", 2) });
+    await globalThis.conditionPromise(() => view.resultRowGroups[0].result.filePath === "d");
+    assert.equal(view.selectedRow().group.result.filePath, "c");
   });
 
   it(
@@ -417,6 +444,24 @@ describe("Project result rows", () => {
     await view.collapseAllResults();
     assert.equal(view.selectedRow().group.result.filePath, "b.txt");
     assert.equal(view.selectedRow().group.data.isCollapsed, true);
+  });
+
+  it("keeps the first visible result anchored when a background sort finishes", async () => {
+    await view.didAddResult({ result: result("b", 100) });
+    await view.didAddResult({ result: result("a", 100) });
+    const list = view.refs.listView;
+    view.setScrollTop(list.itemOffsets[40] + 2);
+    const top = view.getScrollTop();
+    assert.ok(top > 0);
+    const index = list.firstVisibleItemIndex(top);
+    const anchor = list.items[index];
+    const inset = top - list.itemOffsets[index];
+    model.sorting.current = { sortProjectPaths: async (groups) => groups.toReversed() };
+    await view.sortByFile(false);
+    const next = list.firstVisibleItemIndex(view.getScrollTop());
+    assert.equal(list.items[next], anchor);
+    assert.ok(next > index);
+    assert.equal(view.getScrollTop() - list.itemOffsets[next], inset);
   });
 
   it("does not restore a confirmed match's old scroll position after Home", async (t) => {
