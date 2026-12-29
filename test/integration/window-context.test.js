@@ -26,6 +26,68 @@ describe("document find panels in editor windows", () => {
     return control;
   }
 
+  for (const detached of [false, true]) {
+    it(`searches each activated editor once in the ${detached ? "detached" : "main"} window`, async (t) => {
+      const workspace = lumine.workspace;
+      const owner = detached
+        ? await workspace.openEditorWindow({ show: false })
+        : workspace.getMainWindow();
+      const pane = owner.getEditorContainer().getActivePane();
+      const first = workspace.buildTextEditor();
+      const second = workspace.buildTextEditor();
+      first.setText("hit here");
+      second.setText("hit ".repeat(1500));
+      pane.activateItem(first, { activatePane: true });
+      const control = getControl();
+      control.showFind(owner);
+      await control.search("hit", {}, owner);
+      const scan = t.mock.method(second.getBuffer(), "createSearch");
+      for (const visible of [true, false]) {
+        if (!visible) control.hideFind(owner);
+        pane.activateItem(second, { activatePane: true });
+        assert.equal(control.getSearchState(owner).count, 1500);
+        assert.equal(scan.mock.callCount(), 1);
+        pane.activateItem(first);
+        assert.equal(control.getSearchState(owner).count, 1);
+        assert.equal(control.resultsMarkerLayerForTextEditor(second).getMarkerCount(), 0);
+        scan.mock.resetCalls();
+      }
+    });
+  }
+
+  for (const action of ["navigate", "replace"]) {
+    it(`does not finish a delayed ${action} in a newly activated tab`, async (t) => {
+      const workspace = lumine.workspace;
+      const first = await workspace.open();
+      first.setText("hit here");
+      const control = getControl();
+      control.showFind();
+      await control.search("hit");
+      const main = lumine.packages.getActivePackage("search-panel").mainModule;
+      const target = main.findView.target;
+      const gate = Promise.withResolvers();
+      t.mock.method(
+        target,
+        action === "replace" ? "replaceCurrentMatch" : "selectNext",
+        () => gate.promise,
+      );
+      const pending =
+        action === "replace"
+          ? main.findView.replaceNext({ focusEditorAfter: true })
+          : main.findView.findNext({ focusEditorAfter: true });
+      const second = workspace.buildTextEditor();
+      second.setText("hit in another tab");
+      workspace.paneForItem(first).activateItem(second);
+      const focus = t.mock.method(workspace.getElement(), "focus");
+      const navigate = t.mock.method(main.findView, "navigate");
+      gate.resolve({ found: true });
+      await pending;
+      assert.equal(navigate.mock.callCount(), 0);
+      assert.equal(focus.mock.callCount(), 0);
+      assert.equal(second.getSelectedText(), "");
+    });
+  }
+
   for (const [action, close] of [
     ["showFind", "hideFind"],
     ["showProjectFind", "hideProjectFind"],

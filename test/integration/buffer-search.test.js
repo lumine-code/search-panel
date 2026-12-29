@@ -63,6 +63,111 @@ describe("BufferSearch", () => {
     assert.equal(model.markers.length, 0);
   });
 
+  it("replaces only the current document query after a project search changes the shared options", async (t) => {
+    const ResultsModel = require("../../lib/results-model");
+    const { EditorSearchTarget } = require("../../lib/search-target");
+    const project = new ResultsModel(model.getFindOptions());
+    t.after(() => project.destroy());
+    t.mock.method(lumine.workspace, "scan", async () => {});
+    await model.search("one");
+    await project.search("two", "", "");
+    await model.search("two");
+    await new EditorSearchTarget(model).replaceAll("updated");
+    assert.equal(editor.getText(), "one updated One\none oneone\nupdated one\n");
+  });
+
+  it("keeps an idle search out of pointer selection and delayed edit processing", (t) => {
+    const changed = t.mock.fn();
+    model.onDidChangeCurrentResult(changed);
+    const find = t.mock.method(model, "findMarker");
+    const changes = t.mock.fn(() => []);
+    editor.selectRight();
+    model.bufferStoppedChanging({
+      get changes() {
+        return changes();
+      },
+    });
+    assert.equal(find.mock.callCount(), 0);
+    assert.equal(changed.mock.callCount(), 0);
+    assert.equal(markersListener.mock.callCount(), 0);
+    assert.equal(changes.mock.callCount(), 0);
+  });
+
+  it("publishes a current result change only when entering or leaving a match", (t) => {
+    model.search("two");
+    const changed = t.mock.fn();
+    model.onDidChangeCurrentResult(changed);
+    editor.setSelectedBufferRange([
+      [0, 0],
+      [0, 1],
+    ]);
+    editor.setSelectedBufferRange([
+      [0, 4],
+      [0, 7],
+    ]);
+    editor.setSelectedBufferRange([
+      [0, 4],
+      [0, 8],
+    ]);
+    editor.setSelectedBufferRange([
+      [0, 4],
+      [0, 9],
+    ]);
+    assert.deepEqual(globalThis.callArgs(changed), [[model.markers[0]], [null]]);
+  });
+
+  it("switches dense short documents to a session without publishing throwaway markers", async (t) => {
+    editor.setText("hit ".repeat(3000));
+    const create = t.mock.method(model, "createMarker");
+    const search = model.search("hit");
+    assert.equal(model.asyncSearch, true);
+    assert.equal(create.mock.callCount(), 0);
+    await search;
+    assert.equal(model.getResultCount(), 3000);
+  });
+
+  for (const [pattern, text, insertAt, inserted, expected] of [
+    ["aa", "aaaaaa", 0, "a", [0, 2, 4]],
+    ["a(?=bc)", "abc abc abc", 3, " ", [0, 5, 9]],
+    ["(?<=ab)c", "abc abc abc", 3, " ", [2, 7, 11]],
+  ]) {
+    it(`preserves the full search context of ${pattern} after a local edit`, async () => {
+      const buffer = editor.getBuffer();
+      editor.setText(text);
+      buffer.clearUndoStack();
+      buffer.emitDidStopChangingEvent();
+      model.search(pattern, { useRegex: pattern !== "aa" });
+      buffer.insert([0, insertAt], inserted);
+      buffer.emitDidStopChangingEvent();
+      assert.deepEqual(
+        model.markers.map((marker) => marker.getStartBufferPosition().column),
+        expected,
+      );
+      editor.undo();
+      buffer.emitDidStopChangingEvent();
+      const expectedOriginal = [...text.matchAll(new RegExp(pattern, "g"))].map((hit) => hit.index);
+      assert.deepEqual(
+        model.markers.map((marker) => marker.getStartBufferPosition().column),
+        expectedOriginal,
+      );
+    });
+  }
+
+  it("retains unchanged search markers and skips a second scan for an already searched edit", async (t) => {
+    const buffer = editor.getBuffer();
+    buffer.emitDidStopChangingEvent();
+    await model.search("one");
+    const previous = model.markers.slice();
+    editor.getBuffer().insert([0, 4], "test ");
+    const scan = t.mock.method(buffer, "createSearch");
+    buffer.emitDidStopChangingEvent();
+    assert.equal(model.markers.length, previous.length);
+    assert.ok(model.markers.every((marker, index) => marker === previous[index]));
+    assert.equal(scan.mock.callCount(), 1);
+    await model.search("one");
+    assert.equal(scan.mock.callCount(), 1);
+  });
+
   it("updates the current result once when a multi-selection moves", (testContext) => {
     model.search("one");
     editor.setSelectedBufferRanges([
