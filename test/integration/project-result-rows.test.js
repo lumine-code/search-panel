@@ -44,6 +44,168 @@ describe("Project result rows", () => {
     model?.destroy();
   });
 
+  it("preserves measured rows, the viewport and an offscreen selection while hidden", async (t) => {
+    await view.didAddResult({ result: result("many.txt", 10000) });
+    const list = view.refs.listView;
+    await view.selectRow(500);
+    view.setScrollTop(list.itemOffsets[8000] + 3);
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    const top = view.getScrollTop();
+    const first = list.firstVisibleItemIndex(top);
+    const before = list.element.querySelector(
+      `[data-match-line-number="${list.items[first].data.lineNumber}"]`,
+    );
+    const rebuild = t.mock.method(list, "rebuildItemOffsets");
+    const heights = t.mock.method(view, "getRowHeight");
+    assert.ok(before);
+    assert.ok(top > 0);
+    view.element.style.display = "none";
+    await view.invalidateItemHeights();
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    assert.equal(list.element.clientHeight, 0);
+    assert.ok(before.isConnected);
+    view.element.style.display = "";
+    assert.equal(view.getScrollTop(), top);
+    assert.equal(list.firstVisibleItemIndex(top), first);
+    assert.equal(view.selectedRowIndex, 500);
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    assert.equal(view.getScrollTop(), top);
+    assert.ok(before.isConnected);
+    assert.equal(rebuild.mock.callCount(), 0);
+    assert.equal(heights.mock.callCount(), 0);
+  });
+
+  it("keeps unchanged previews on keyboard navigation and a streamed append", async (t) => {
+    await view.didAddResult({ result: result("many.txt", 1000) });
+    const list = view.refs.listView;
+    await view.selectRow(2);
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    const RowView = require("../../lib/result-row-view");
+    const update = t.mock.method(RowView.prototype, "update");
+    await view.moveDown();
+    assert.equal(list.element.querySelectorAll(".selected").length, 1);
+    assert.equal(list.element.querySelector(".selected").dataset.matchLineNumber, "7");
+    assert.ok(update.mock.callCount() <= 2);
+    const old = list.element.querySelector(".selected .match");
+    update.mock.resetCalls();
+    await view.didAddResult({ result: result("later.txt", 1000) });
+    assert.equal(list.element.querySelector(".selected .match"), old);
+    assert.ok(
+      update.mock.calls.every((call) => call.arguments[0].item.row.group === view.fakeGroup),
+    );
+    assert.equal(list.itemOffsets.length, view.resultRows.length + 1);
+  });
+
+  it("keeps the first match and its inset when row metrics change while the tab is hidden", async () => {
+    await view.didAddResult({ result: result("many.txt", 10000) });
+    const list = view.refs.listView;
+    const index = 6000;
+    const row = list.items[index];
+    const baseHeight = view.matchRowHeight;
+    view.setScrollTop(list.itemOffsets[index] + 3);
+    for (const height of [baseHeight + 5, baseHeight]) {
+      view.element.style.display = "none";
+      view.refs.dummyMatchRowView.element.style.height = height + "px";
+      await view.invalidateItemHeights();
+      view.element.style.display = "";
+      await view.invalidateItemHeights();
+      assert.equal(view.matchRowHeight, height);
+      assert.equal(view.getScrollTop(), list.itemOffsets[index] + 3);
+      assert.equal(list.items[list.firstVisibleItemIndex(view.getScrollTop())], row);
+      assert.ok(list.element.querySelector(`[data-match-line-number="${row.data.lineNumber}"]`));
+    }
+  });
+
+  it("checks the reading position once per streamed frame and honors a later scroll", async (t) => {
+    await view.didAddResult({ result: result("start.txt", 1000) });
+    view.scrollToBottom();
+    assert.ok(view.getScrollTop() > 0);
+    const read = t.mock.method(view, "isAtBottom");
+    const follow = t.mock.method(view, "scrollToBottom");
+    const append = (prefix) =>
+      Promise.all(
+        Array.from({ length: 60 }, (_, i) =>
+          view.didAddResult({ result: result(prefix + i + ".txt", 1) }),
+        ),
+      );
+    await append("first");
+    assert.equal(read.mock.callCount(), 1);
+    assert.equal(follow.mock.callCount(), 1);
+    assert.equal(view.isAtBottom(), true);
+    const next = append("second");
+    view.scrollToTop();
+    await next;
+    assert.equal(view.getScrollTop(), 0);
+    assert.equal(follow.mock.callCount(), 1);
+  });
+
+  it("merges context without duplicating an adjacent or a repeated line", async () => {
+    const source = result("context.txt", 3);
+    const [first, second, third] = source.matches;
+    source.matches = [first, { ...first }, second, third];
+    model.getFindOptions().leadingContextLineCount = 1;
+    model.getFindOptions().trailingContextLineCount = 1;
+    await view.didAddResult({ result: source });
+    assert.deepEqual(
+      view.resultRows.slice(1).map((row) => row.data.lineNumber),
+      [0, 1, 2, 3, 4, 5, 6, 7, 8],
+    );
+    assert.equal(view.resultRows[2].data.matches.length, 2);
+    const original = view.resultRows[2];
+    await view.collapseAllResults();
+    await view.expandAllResults();
+    assert.equal(view.resultRows[2], original);
+    model.getFindOptions().trailingContextLineCount = 0;
+    await view.contextLinesChanged();
+    assert.deepEqual(
+      view.resultRows.slice(1).map((row) => row.data.lineNumber),
+      [0, 1, 3, 4, 6, 7],
+    );
+    assert.equal(view.resultRows[3].data.separator, true);
+  });
+
+  it("ignores a stale click after the displayed match has disappeared", async (t) => {
+    model.addResult("a.txt", result("a.txt", 3));
+    model.addResult("b.txt", result("b.txt", 2));
+    await view.selectRow(4);
+    const target = view.refs.listView.element.querySelector('[data-file-path="b.txt"].match-row');
+    assert.ok(target);
+    const confirm = t.mock.method(view, "confirmResult", () => {});
+    model.setResult("b.txt", result("b.txt", 1, 100));
+    target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+    assert.equal(confirm.mock.callCount(), 0);
+    assert.equal(view.selectedRow().group.result.filePath, "b.txt");
+    await etch.update(view);
+    await view.moveDown();
+    assert.equal(view.selectedRow().data.lineNumber, 100);
+  });
+
+  it("does not expand a collapsed stream until requested and uses the latest result", async () => {
+    view.setCollapseNewResults(true);
+    const first = result("many.txt", 2000);
+    const { matches } = first;
+    let reads = 0;
+    Object.defineProperty(first, "matches", {
+      get() {
+        reads++;
+        return matches;
+      },
+    });
+    model.addResult("many.txt", first);
+    await etch.update(view);
+    assert.equal(view.resultRows.length, 1);
+    assert.equal(reads, 0);
+    assert.equal(view.selectedRow().group.data.matchCount, matches.length);
+    model.setResult("many.txt", result("many.txt", 3, 10));
+    await view.expandResult();
+    assert.equal(view.resultRows.length, 4);
+    assert.equal(view.selectedRow().data.lineNumber, 10);
+  });
+
   it("sorts completed scans once and ignores an older order after a new scan", async (t) => {
     const pending = Promise.withResolvers();
     const sort = t.mock.fn(() => pending.promise);

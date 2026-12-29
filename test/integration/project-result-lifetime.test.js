@@ -269,6 +269,50 @@ describe("Project search result publication boundaries", () => {
     return { pane, results };
   }
   for (const method of ["confirmResult", "openInNewTab"]) {
+    it(`opens the precise source match through ${method} without replacing a custom viewer`, async (t) => {
+      const { pane: item, results } = await selectedMatch();
+      const workspace = lumine.workspace;
+      const source = workspace.paneForItem(item);
+      const sibling = source.splitRight({ activate: false });
+      const viewer = {
+        element: document.createElement("div"),
+        getPath: () => a,
+        getURI: () => a,
+        getTitle: () => "Grid view",
+        setSelectedBufferRange: t.mock.fn(),
+      };
+      const registration = workspace.addPathOpener({
+        id: "search-result-grid",
+        label: "Grid view",
+        canOpen: (uri) => uri === a,
+        open: () => viewer,
+        handlesItem: (candidate) => candidate === viewer,
+      });
+      try {
+        assert.equal(await workspace.open(a, { pane: sibling }), viewer);
+        const draft = document.createElement("input");
+        draft.value = "unsaved grid draft";
+        viewer.element.append(draft);
+        source.activate();
+        await results[method]();
+        const [editor] = workspace.getTextEditorsForPath(a, { exact: true });
+        assert.ok(editor);
+        openedEditors.add(editor);
+        assert.equal(editor.getSelectedText(), "Alpha");
+        assert.equal(workspace.paneForItem(viewer), sibling);
+        assert.equal(sibling.getActiveItem(), viewer);
+        assert.equal(draft.value, "unsaved grid draft");
+        assert.equal(viewer.setSelectedBufferRange.mock.callCount(), 0);
+        await results.selectRow(0);
+        const opened = t.mock.method(workspace, "open");
+        await results.openInNewTab();
+        assert.equal(opened.mock.calls[0].arguments[1].opener, undefined);
+      } finally {
+        registration.dispose();
+        if (workspace.paneForItem(viewer)) await sibling.destroyItem(viewer, true);
+      }
+    });
+
     it(`reveals the actual match row through ${method}`, async (t) => {
       const { results } = await selectedMatch();
       const editor = await lumine.workspace.open(a);
@@ -300,6 +344,18 @@ describe("Project search result publication boundaries", () => {
       assert.equal(editor?.getSelectedText(), "Alpha");
     });
   }
+
+  it("stops a reveal when unfolding the match replaces the active results", async (t) => {
+    const { results } = await selectedMatch();
+    const editor = await lumine.workspace.open(a, { opener: "text-editor" });
+    openedEditors.add(editor);
+    t.mock.method(editor, "unfoldBufferRow", () => results.cancelNavigation());
+    const select = t.mock.method(editor, "setSelectedBufferRange");
+    const scroll = t.mock.method(editor, "scrollToZone");
+    await results.confirmResult();
+    assert.equal(select.mock.callCount(), 0);
+    assert.equal(scroll.mock.callCount(), 0);
+  });
 
   it("uses the preview sibling in the results window instead of creating another split", async () => {
     lumine.config.set("search-panel.projectSearchResultsPaneSplitDirection", "none");
@@ -387,14 +443,10 @@ describe("Project search result publication boundaries", () => {
     assert.equal(pane.getActiveItem(), item);
     const entered = Promise.withResolvers();
     const opening = Promise.withResolvers();
-    const registration = workspace.addPathOpener({
-      id: "search-result-delayed-editor",
-      label: "Delayed Text Editor",
-      canOpen: (uri) => uri === a,
-      open: () => {
-        entered.resolve();
-        return opening.promise;
-      },
+    const registration = t.mock.method(workspace, "openTextFile", (uri) => {
+      assert.equal(uri, a);
+      entered.resolve();
+      return opening.promise;
     });
     const open = t.mock.method(workspace, "open");
     const confirmation = results.confirmResult({ pending: true });
@@ -419,7 +471,7 @@ describe("Project search result publication boundaries", () => {
     } finally {
       opening.resolve(target);
       await Promise.allSettled([confirmation]);
-      registration.dispose();
+      registration.mock.restore();
     }
   });
 
