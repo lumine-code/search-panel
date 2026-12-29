@@ -100,6 +100,35 @@ describe("Project result rows", () => {
     assert.equal(list.itemOffsets.length, view.resultRows.length + 1);
   });
 
+  it("keeps a live file icon while selecting, folding and updating its match count", async (t) => {
+    model.addResult("one.js", result("one.js", 2));
+    await etch.update(view);
+    const port = view.refs.listView.element;
+    const icon = port.querySelector(".path-row .icon");
+    assert.ok(icon);
+    icon.classList.add("test-provider-icon");
+    const apply = t.mock.method(lumine.icons, "applyTo");
+    const relativize = t.mock.method(lumine.project, "relativizePath");
+    await view.selectRow(1);
+    await view.collapseResult();
+    model.setResult("one.js", result("one.js", 4));
+    await etch.update(view);
+    assert.equal(port.querySelector(".path-match-number").textContent, "(4 matches)");
+    assert.ok(port.querySelector(".list-nested-item.collapsed.selected"));
+    await view.expandResult();
+    assert.ok(port.querySelector(".path-row .icon") === icon, "Keep the provider's target");
+    assert.ok(icon.classList.contains("test-provider-icon"));
+    assert.equal(apply.mock.callCount(), 0);
+    assert.equal(relativize.mock.callCount(), 0);
+    model.removeResult("one.js");
+    await etch.update(view);
+    assert.equal(icon.isConnected, false);
+    model.addResult("two.js", result("two.js", 1));
+    await etch.update(view);
+    assert.equal(port.querySelector(".path-row .icon").dataset.path, "two.js");
+    assert.equal(apply.mock.callCount(), 1);
+  });
+
   it("keeps the first match and its inset when row metrics change while the tab is hidden", async () => {
     await view.didAddResult({ result: result("many.txt", 10000) });
     const list = view.refs.listView;
@@ -537,6 +566,79 @@ describe("Project result rows", () => {
     assert.equal(next.querySelectorAll(".replacement")[55].textContent, "next55");
     assert.equal(port.scrollLeft, 2400);
   });
+
+  it("keeps the first replacement and the scroll range stable through rapid drafts", async (t) => {
+    const { list, port } = await showLongPreviews(t);
+    const options = model.getFindOptions();
+    const preview = port.querySelector(".match-row .preview");
+    const first = preview.querySelector(".match");
+    for (const replacePattern of ["a", "after", "another word"]) {
+      options.set({ replacePattern });
+      etch.updateSync(view);
+      assert.ok(preview.isConnected && first === preview.querySelector(".match"));
+      assert.equal(preview.querySelector(".replacement").textContent, replacePattern + "0");
+      assert.ok(preview.querySelectorAll(".replacement").length < 64);
+    }
+    const text = preview.textContent;
+    const width = port.scrollWidth;
+    const start = first.getBoundingClientRect().left;
+    list.restorePreviews();
+    assert.equal(preview.querySelectorAll(".replacement").length, 64);
+    assert.equal(preview.textContent, text);
+    assert.equal(port.scrollWidth, width);
+    assert.equal(first.getBoundingClientRect().left, start);
+    port.scrollLeft = 1200;
+    assert.ok(port.scrollLeft > 0);
+    options.set({ replacePattern: "latest" });
+    etch.updateSync(view);
+    assert.equal(preview.querySelectorAll(".replacement")[63].textContent, "latest63");
+    assert.equal(port.scrollLeft, 1200);
+  });
+
+  for (const sameFrame of [true, false]) {
+    it(`expands just the last hidden draft on a ${sameFrame ? "same-frame" : "later"} return`, async (t) => {
+      const { list, port } = await showLongPreviews(t);
+      await view.selectRow(81);
+      const selected = port.querySelector(".selected");
+      assert.ok(selected && port.clientHeight > 0 && port.scrollTop > 0);
+      const top = port.scrollTop;
+      if (!sameFrame) {
+        port.scrollLeft = 1200;
+        list.updateViewport();
+        assert.ok(port.scrollLeft > 0);
+      }
+      const left = port.scrollLeft;
+      const row = list.items[list.firstVisibleItemIndex(top)];
+      const expand = t.mock.method(view.selectedRow().group, "expandReplacement");
+      const updates = t.mock.method(require("../../lib/result-row-view").prototype, "update");
+      const options = model.getFindOptions();
+      view.element.style.display = "none";
+      assert.equal(port.clientHeight, 0);
+      for (const replacePattern of ["first", "second", "latest"]) {
+        options.set({ replacePattern });
+        etch.updateSync(view);
+      }
+      if (!sameFrame) await new Promise(requestAnimationFrame);
+      assert.equal(expand.mock.callCount(), 0);
+      assert.equal(updates.mock.callCount(), 0);
+      assert.ok(selected.isConnected);
+      view.element.style.display = "";
+      await waitForFrames(() => selected.querySelector(".replacement")?.textContent === "latest0", {
+        frames: 4,
+      });
+      assert.ok(expand.mock.callCount() > 0);
+      assert.ok(expand.mock.calls.every((call) => call.arguments[1] === "latest"));
+      assert.ok(
+        port.querySelector(".selected") === selected,
+        "The selected result must stay mounted",
+      );
+      assert.equal(port.scrollTop, top);
+      assert.equal(port.scrollLeft, left);
+      assert.equal(list.refs.list.style.contentVisibility, "");
+      assert.equal(list.refs.list.style.minWidth, "");
+      assert.ok(port.querySelector(`[data-match-line-number="${row.data.lineNumber}"]`));
+    });
+  }
 
   it("keeps the final character reachable on an immediate jump to the right edge", async (t) => {
     const { list, port, jump } = await showLongPreviews(t);
