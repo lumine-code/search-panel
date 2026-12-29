@@ -326,26 +326,36 @@ lumine-workspace[data-find-visible] {
   padding: 0;
 
   .preview-header {
-    position: relative;
     display: flex;
-    flex-wrap: wrap;
-    padding: calc(var(--ui-spacing) / 2);
+    flex: none;
+    padding: 0 calc(var(--ui-spacing) / 2);
     align-items: center;
-    overflow: hidden;
+    overflow: auto hidden;
     font-weight: normal;
     border-bottom: 1px solid var(--panel-heading-border-color);
     background-color: var(--panel-heading-background-color);
   }
 
   .preview-count {
+    flex: none;
+    max-width: max(14em, 40%);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     margin: calc(var(--ui-spacing) / 2);
+    /* Keep a place for the delayed spinner even before a scan starts. */
+    margin-right: calc(var(--ui-spacing) / 2 + 16px);
+  }
+
+  .preview-header > .loading-spinner-tiny {
+    flex: none;
+    margin-left: -16px;
   }
 
   .preview-controls {
-    position: absolute;
-    right: calc(var(--ui-spacing) / 2);
-    top: 50%;
-    transform: translateY(-50%);
+    order: 1;
+    flex: none;
+    margin-left: auto;
     display: flex;
     flex-wrap: nowrap;
     align-items: center;

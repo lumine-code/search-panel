@@ -474,9 +474,7 @@ describe("Project result rows", () => {
     );
     assert.equal(preview.textContent, fullLine);
     assert.deepEqual(visible(), before);
-    // Only the far edge of the unstyled text run can round differently.
-    // The visible hit rectangles and scroll position must be identical.
-    assert.ok(Math.abs(port.scrollWidth - width) <= 1);
+    assert.equal(port.scrollWidth, width);
     assert.equal(hits()[0], first);
     assert.equal(port.scrollTop, top);
     assert.equal(port.scrollLeft, 0);
@@ -497,6 +495,29 @@ describe("Project result rows", () => {
     assert.equal(held.querySelector(".preview").textContent, "symbol = 00083; ".repeat(64));
     assert.equal(port.querySelectorAll('[data-match-line-number="83"]').length, 1);
     assert.ok(list.start < 83);
+  });
+
+  it("leaves a dense preview intact while more results stream in and the files reorder", async (t) => {
+    const { list, port, jump } = await showLongPreviews(t);
+    const preview = jump(80);
+    const first = preview.querySelector(".match");
+    const count = preview.querySelectorAll(".match").length;
+    assert.ok(count > 0 && count < 64);
+    const timer = list.restoreTimer;
+    // Keep the append and the scroll in the same frame.
+    const appended = view.didAddResult({ result: result("a.txt", 100) });
+    etch.updateSync(view);
+    assert.ok(preview.isConnected && first.isConnected);
+    assert.equal(preview.querySelectorAll(".match").length, count);
+    assert.equal(list.restoreTimer, timer);
+    await appended;
+    model.sorting.current = { sortProjectPaths: async (groups) => groups.toReversed() };
+    await view.sortByFile(false);
+    const current = port.querySelector('[data-match-line-number="80"] .preview');
+    assert.ok(current === preview, "The same dense preview should stay mounted");
+    assert.ok(first === current.querySelector(".match"), "The first visible hit should survive");
+    assert.equal(current.querySelectorAll(".match").length, 64);
+    assert.equal(list.firstVisibleItemIndex(port.scrollTop), 182);
   });
 
   it("restores every replacement before a horizontal reveal in the same frame", async (t) => {
