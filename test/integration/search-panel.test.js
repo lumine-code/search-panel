@@ -53,6 +53,97 @@ describe("search-panel integration", () => {
     subscription.dispose();
   });
 
+  describe("live search feedback", () => {
+    let view, counter, progress;
+
+    beforeEach(() => {
+      globalThis.attachToDOM(workspaceElement);
+      lumine.config.set("search-panel.liveSearchMinimumCharacters", 3);
+      lumine.config.set("search-panel.scrollToResultOnLiveSearch", false);
+      view = mainModule.findView;
+      counter = view.refs.resultCounter;
+      progress = view.element.querySelector(".options-label .search-progress");
+    });
+
+    function assertNeutral(busy = false) {
+      assert.equal(view.element.ariaBusy, String(busy));
+      assert.equal(view.element.matches(".has-results, .has-no-results"), false);
+      assert.equal(counter.textContent, "");
+      assert.equal(view.refs.descriptionLabel.textContent, "Find in Current Buffer");
+    }
+
+    it("clears stale counts as soon as typing starts and preserves explicit short searches", async () => {
+      await view.search("one");
+      assert.equal(counter.textContent, "3 found");
+      view.findEditor.setText("on");
+      assertNeutral();
+      await view.liveSearch();
+      assertNeutral();
+      assert.equal(view.target.getResultCount(), 0);
+      assert.equal(view.findEditor.getText(), "on");
+      await view.findNext();
+      await view.liveSearch();
+      assert.equal(editor.getSelectedText(), "on");
+      assert.equal(view.target.getResultCount(), 3);
+      assert.ok(view.element.classList.contains("has-results"));
+      view.findEditor.setText("");
+      await view.liveSearch();
+      assertNeutral();
+    });
+
+    it("ignores an earlier scan finishing before the new live search starts", async () => {
+      editor.setText("one\n" + "background\n".repeat(14000));
+      const previous = view.search("one");
+      assertNeutral(true);
+      view.findEditor.setText("missing");
+      assertNeutral();
+      await previous;
+      assertNeutral();
+      const current = view.liveSearch();
+      assertNeutral(true);
+      await current;
+      assert.equal(view.element.ariaBusy, "false");
+      assert.ok(view.element.classList.contains("has-no-results"));
+      assert.equal(counter.textContent, "no results");
+    });
+
+    it("delays the spinner without moving the options and keeps partial counts neutral", async (t) => {
+      editor.setText("one\n" + "background\n".repeat(14000));
+      const gate = Promise.withResolvers();
+      const position = () => view.refs.regexOptionButton.getBoundingClientRect().left;
+      const left = position();
+      const search = view.search("one");
+      // Let the real session publish its first hit, then hold completion.
+      const [session] = mainModule.findModel.sessions;
+      const collect = session.collect.bind(session);
+      t.mock.method(session, "collect", async (options) => {
+        const result = await collect(options);
+        await gate.promise;
+        return result;
+      });
+      try {
+        assertNeutral(true);
+        assert.equal(getComputedStyle(progress).visibility, "hidden");
+        await conditionPromise(
+          () => counter.textContent === "1+" && getComputedStyle(progress).visibility === "visible",
+          "search spinner",
+        );
+        assert.equal(position(), left);
+        assert.equal(counter.textContent, "1+");
+        assert.equal(view.element.matches(".has-results, .has-no-results"), false);
+        assert.equal(view.element.ariaBusy, "true");
+      } finally {
+        gate.resolve();
+        await search;
+      }
+      assert.equal(getComputedStyle(progress).visibility, "hidden");
+      assert.equal(view.element.ariaBusy, "false");
+      assert.equal(position(), left);
+      assert.equal(counter.textContent, "1 found");
+      assert.ok(view.element.classList.contains("has-results"));
+    });
+  });
+
   describe("activation and services", () => {
     it("registers search fields as inputs until deactivation", async () => {
       const searchEditors = [mainModule.findView.findEditor, mainModule.findView.replaceEditor];

@@ -145,7 +145,44 @@ lumine-workspace[data-find-visible] {
 }
 
 /* Buffer find and replace */
+@keyframes search-panel-rotate {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
 .search-panel-editor {
+  .search-progress {
+    display: inline-grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    vertical-align: middle;
+    visibility: hidden;
+    pointer-events: none;
+
+    &::before {
+      content: "";
+      box-sizing: border-box;
+      width: 14px;
+      height: 14px;
+      border: 2px solid color-mix(in srgb, var(--accent-indicator-color) 30%, transparent);
+      border-top-color: var(--accent-indicator-color);
+      border-radius: 50%;
+    }
+  }
+
+  &[aria-busy="true"] .search-progress {
+    visibility: visible;
+    transition: visibility 0s 150ms;
+
+    @media (prefers-reduced-motion: no-preference) {
+      &::before {
+        animation: search-panel-rotate 0.8s linear 150ms infinite;
+      }
+    }
+  }
+
   .header,
   .input-block {
     min-width: calc(var(--ui-unit) * 22);
