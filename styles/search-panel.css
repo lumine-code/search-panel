@@ -39,9 +39,46 @@ lumine-workspace[data-find-visible] {
   overflow-x: auto;
 
   .header {
+    display: flex;
+    align-items: center;
     padding: calc(var(--ui-spacing) / 4) calc(var(--ui-spacing) / 2);
     min-width: 200px; /* min width before it starts scrolling */
     line-height: 1.75;
+
+    /* A new count, error or long query must not move the fields or resize
+       the editor. Keep the buttons available as the labels contract. */
+    .description {
+      flex: 1;
+      min-width: 8em;
+      margin-right: var(--ui-spacing);
+    }
+
+    .options-label {
+      display: flex;
+      align-items: center;
+    }
+
+    .description,
+    .options-prefix,
+    .options {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .options-prefix {
+      margin-right: 0.3em;
+    }
+
+    .btn-group-options,
+    .search-progress,
+    .close-button {
+      flex: none;
+    }
+
+    .close-button {
+      order: 1;
+    }
   }
   .header-item {
     margin: calc(var(--ui-spacing) / 4) 0;
