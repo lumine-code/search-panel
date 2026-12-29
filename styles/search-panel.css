@@ -153,15 +153,22 @@ lumine-workspace[data-find-visible] {
   .options-label {
     color: var(--text-color-subtle);
     position: relative;
-    .options {
+    .options,
+    .search-progress {
       margin-right: 0.5em;
+    }
+    .options {
       color: var(--text-color);
     }
   }
 
+  .btn-group-options,
+  .search-progress {
+    margin-top: -0.1em;
+  }
+
   .btn-group-options {
     display: inline-flex;
-    margin-top: -0.1em;
 
     .btn {
       width: 36px;
@@ -192,7 +199,7 @@ lumine-workspace[data-find-visible] {
   .search-progress {
     display: inline-grid;
     place-items: center;
-    width: 20px;
+    width: 26px;
     height: 20px;
     vertical-align: middle;
     visibility: hidden;
