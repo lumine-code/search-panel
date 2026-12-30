@@ -139,6 +139,7 @@ describe("Live document search", () => {
     await control.search("nee");
     await model.refreshViewport();
     assert.ok(model.markers.length > 1);
+    const first = model.markers[0];
     const sizes = [],
       counts = [];
     const layer = model.resultsMarkerLayer;
@@ -155,6 +156,7 @@ describe("Live document search", () => {
     assert.equal(view.refs.resultCounter.textContent, model.markers.length + "+");
     assert.ok(view.element.classList.contains("has-results"));
     assert.ok(model.markers.every((marker) => marker.getBufferRange().end.column === 6));
+    assert.ok(model.markers[0] === first, "the live viewport reuses the visible prefix");
     await model.searchPromise;
     assert.equal(view.refs.resultCounter.textContent, "30000 found");
     assert.deepEqual(

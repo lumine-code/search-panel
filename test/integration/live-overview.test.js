@@ -50,6 +50,28 @@ describe("Live search overview rows", () => {
     assert.deepEqual(provider.getItems({ editor }), []);
   });
 
+  it("does not invalidate a complete overview when only the viewport changes", async (t) => {
+    editor.setText("needlework\n".repeat(1500));
+    editor.setCursorBufferPosition([0, 0]);
+    editor.getBuffer().emitDidStopChangingEvent();
+    await waitForFrames(() => editor.getLastVisibleScreenRow() > 0);
+    await control.search("needle");
+    const model = main.findModel;
+    const markers = t.mock.fn();
+    const overview = t.mock.method(require("../../lib/marker-layer"), "updateLayers");
+    const subscription = control.onDidUpdate(markers);
+    t.after(() => subscription.dispose());
+    editor.setScrollTopRow(1210);
+    await waitForFrames(() => editor.getFirstVisibleScreenRow() > 1100);
+    await model.refreshViewport();
+    assert.ok(markers.mock.callCount() > 0, "marker consumers should see a viewport refill");
+    assert.equal(overview.mock.callCount(), 0);
+    assert.equal(provider.getItems({ editor }).length, 1500);
+    await control.search("missing");
+    assert.ok(overview.mock.callCount() > 0, "a new search must update the overview");
+    assert.deepEqual(provider.getItems({ editor }), []);
+  });
+
   it("reprojects both endpoints after wrapping and folding", (t) => {
     editor.setText("a".repeat(100) + "\nsecond\nthird\nfourth");
     const ranges = [
@@ -78,6 +100,28 @@ describe("Live search overview rows", () => {
         return { row: start.row, end: end.row };
       }),
     );
+  });
+
+  it("skips a width-only update and restores identical overview rows after hiding", async () => {
+    editor.setText("needlework\n".repeat(1500));
+    editor.setCursorBufferPosition([0, 0]);
+    editor.getBuffer().emitDidStopChangingEvent();
+    await waitForFrames(() => editor.getLastVisibleScreenRow() > 0);
+    const layer = { editor, cache: new Map() };
+    await control.search("nee");
+    assert.equal(provider.getItems(layer).length, 1500);
+    await control.search("needle");
+    assert.equal(provider.getItems(layer), null);
+    lumine.config.set("search-panel.marker.permanent", false);
+    control.hideFind();
+    assert.deepEqual(provider.getItems(layer), []);
+    control.showFind();
+    assert.equal(provider.getItems(layer).length, 1500);
+    editor.foldBufferRange([
+      [0, 1],
+      [10, 2],
+    ]);
+    assert.ok(provider.getItems(layer).at(-1).row < 1499);
   });
 
   it("reads only the active editor's own window and retires the old tab", async (t) => {

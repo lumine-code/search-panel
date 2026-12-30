@@ -124,7 +124,9 @@ describe("buffer find highlight publication", () => {
       sizes.push(model.resultsMarkerLayer.getMarkerCount()),
     );
     try {
-      const search = model.search("hit");
+      // Selection scopes deliberately use the asynchronous seek path even
+      // for a simple literal. Hold that path open across scroll events.
+      const search = model.search("hit", { inCurrentSelection: true });
       assert.equal(lookup.mock.callCount(), 1);
       await search;
       await lookup.mock.calls[0].result;

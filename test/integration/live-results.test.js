@@ -104,11 +104,18 @@ describe("Live result publication", () => {
     assert.equal(model.getResultCount(), 1500);
     assert.ok(model.markers.length > 0 && create.mock.callCount() < 150);
     const initial = model.markers[0];
+    create.mock.resetCalls();
     await draft("need");
-    assert.ok(initial.isDestroyed());
+    assert.ok(initial === model.markers[0], "the same start keeps its decoration");
     assert.equal(model.markers[0].getBufferRange().end.column, 4);
     assert.equal(model.getResultCount(), 1500);
-    assert.ok(create.mock.callCount() < 300);
+    assert.equal(create.mock.callCount(), 0);
+    await draft("nee");
+    assert.equal(initial.getBufferRange().end.column, 3);
+    assert.equal(create.mock.callCount(), 0);
+    await draft("eed");
+    assert.ok(initial.isDestroyed());
+    assert.equal(model.markers[0].getBufferRange().start.column, 1);
   });
 
   for (const regex of [false, true]) {
@@ -203,6 +210,7 @@ describe("Live result publication", () => {
     assert.equal(view.element.ariaBusy, "true");
     await ready;
     assert.equal(view.element.ariaBusy, "false");
+    assert.ok(first === model.markers[0], "a completed regex can extend the existing marker");
     assert.equal(model.markers[0].getBufferRange().end.column, 6);
     assert.equal(model.getResultCount(), 1500);
     assert.ok(sizes.length === 1 && sizes[0] > 0);
