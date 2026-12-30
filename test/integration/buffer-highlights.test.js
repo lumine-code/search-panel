@@ -25,6 +25,29 @@ describe("buffer find highlight publication", () => {
     editor.destroy();
   });
 
+  it("allocates a layer only for a hit or an explicit consumer and reuses it on return", (t) => {
+    const second = lumine.workspace.buildTextEditor();
+    t.after(() => second.destroy());
+    second.setText("hit here");
+    const add = t.mock.method(second, "addMarkerLayer");
+    model.setEditor(second);
+    model.search("missing");
+    model.setEditor(editor);
+    model.setEditor(second);
+    assert.equal(add.mock.callCount(), 0);
+
+    const layer = model.resultsMarkerLayerForTextEditor(second);
+    assert.equal(layer.getMarkerCount(), 0);
+    model.search("hit");
+    assert.ok(model.resultsMarkerLayer === layer, "The consumer should keep its original layer");
+    assert.equal(layer.getMarkerCount(), 1);
+    model.setEditor(editor);
+    assert.equal(layer.getMarkerCount(), 0);
+    model.setEditor(second);
+    assert.equal(layer.getMarkerCount(), 1);
+    assert.equal(add.mock.callCount(), 1);
+  });
+
   it("keeps the active marker layer available without decorating empty searches", (t) => {
     editor.setText("hit other hit");
     const decorate = t.mock.method(editor, "decorateMarkerLayer");
