@@ -110,6 +110,101 @@ describe("search panel feedback", () => {
     assert.equal(find.findEditor.getSelectedText(), "here");
   });
 
+  it("does not reselect empty or fully selected fields when repeating a command", (t) => {
+    control.showProjectFind();
+    const { findEditor } = project;
+    const select = t.mock.method(findEditor, "selectAll");
+    const show = t.mock.method(main.projectFindPanel, "show");
+    control.showProjectFind();
+    assert.equal(select.mock.callCount(), 0);
+    findEditor.insertText("draft");
+    control.showProjectFind();
+    assert.equal(findEditor.getSelectedText(), "draft");
+    control.showProjectFind();
+    assert.equal(select.mock.callCount(), 1);
+    assert.equal(show.mock.callCount(), 0);
+    findEditor.insertText("replacement");
+    assert.equal(findEditor.getText(), "replacement");
+  });
+
+  it("leaves a newer selection and focus intact if a visibility listener switches modes", (t) => {
+    const source = lumine.workspace.getActiveTextEditor();
+    source.setSelectedBufferRange([
+      [0, 0],
+      [0, 3],
+    ]);
+    find.findEditor.setText("keep");
+    const focus = t.mock.method(project.findEditor.element, "focus");
+    const sub = control.onDidChangeProjectFindVisibility((visible) => {
+      if (visible) control.showReplace();
+    });
+    t.after(() => sub.dispose());
+    control.showProjectFind();
+    assert.equal(control.isProjectFindVisible(), false);
+    assert.ok(find.replaceEditor.element.hasFocus(), "The replacement input owns focus");
+    assert.equal(find.replaceEditor.getSelectedText(), "hit");
+    assert.equal(find.findEditor.getText(), "keep");
+    assert.equal(focus.mock.callCount(), 0);
+  });
+
+  it("accepts immediate input in each field and keeps both first frames stable after a switch", async (t) => {
+    workspace.style.cssText = "position:fixed;left:0;top:0;width:900px;height:680px";
+    const editor = lumine.workspace.getActiveTextEditor();
+    const pane = lumine.workspace.paneForItem(editor);
+    const next = lumine.workspace.buildTextEditor();
+    t.after(() => next.destroy());
+    next.setText("the next file");
+    control.showProjectFind();
+    const fields = [project.findEditor, project.replaceEditor, project.pathsEditor];
+    const text = ["find", "replace", "src"];
+    for (const [i, field] of fields.entries()) {
+      if (i) project.focusNextElement(1);
+      assert.ok(document.activeElement === field.element.getInputElement(), "Input focus " + i);
+      field.insertText(text[i]);
+    }
+    project.focusNextElement(1);
+    assert.equal(fields[0].getSelectedText(), text[0]);
+    project.focusNextElement(-1);
+    assert.equal(fields[2].getSelectedText(), text[2]);
+    control.hideProjectFind();
+    control.showProjectFind();
+    assert.equal(fields[0].getSelectedText(), text[0]);
+    pane.activateItem(next, { activatePane: true });
+    const sample = async () => {
+      await new Promise(requestAnimationFrame);
+      assert.ok(
+        document.activeElement === next.element.getInputElement(),
+        "The new tab owns focus",
+      );
+      return fields.map((field, i) => {
+        assert.equal(field.getText(), text[i]);
+        const { top, width, height } = field.element.getBoundingClientRect();
+        assert.ok(width > 0 && height > 0, "The field should be visible");
+        return [top, width, height];
+      });
+    };
+    const first = await sample();
+    assert.deepEqual(await sample(), first);
+  });
+
+  it("cleans only populated find and replace fields and preserves the paths filter", (t) => {
+    lumine.config.set("search-panel.cleanOnHide", true);
+    control.showProjectFind();
+    project.pathsEditor.setText("src");
+    const findWrite = t.mock.method(project.findEditor, "setText");
+    const replaceWrite = t.mock.method(project.replaceEditor, "setText");
+    control.hideProjectFind();
+    assert.equal(findWrite.mock.callCount(), 0);
+    assert.equal(replaceWrite.mock.callCount(), 0);
+    control.showProjectFind();
+    project.findEditor.insertText("query");
+    project.replaceEditor.insertText("replace");
+    control.hideProjectFind();
+    assert.equal(project.findEditor.getText(), "");
+    assert.equal(project.replaceEditor.getText(), "");
+    assert.equal(project.pathsEditor.getText(), "src");
+  });
+
   it("keeps the active search input focused through repeated result navigation", async (t) => {
     await find.search("hit");
     const input = find.findEditor.element.getInputElement();

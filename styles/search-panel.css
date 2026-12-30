@@ -21,13 +21,11 @@ lumine-text-editor {
   }
 }
 
-lumine-workspace[data-find-visible] {
-  lumine-text-editor {
-    .find-result,
-    .current-result {
-      display: block;
-    }
-  }
+/* A nested editor rule makes opening the panel invalidate every editor,
+   including background tabs. Only the result decorations change visibility. */
+lumine-workspace[data-find-visible] lumine-text-editor .find-result,
+lumine-workspace[data-find-visible] lumine-text-editor .current-result {
+  display: block;
 }
 
 /* Both project and buffer FNR styles */
