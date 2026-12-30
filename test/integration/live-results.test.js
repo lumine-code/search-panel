@@ -1,0 +1,229 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+
+const frame = () => new Promise(requestAnimationFrame);
+
+describe("Live result publication", () => {
+  let editor, buffer, view, model, field, control;
+
+  beforeEach(async () => {
+    const workspace = lumine.workspace.getElement();
+    workspace.style.cssText = "position:fixed;left:0;top:0;width:960px;height:640px";
+    globalThis.attachToDOM(workspace);
+    editor = await lumine.workspace.open();
+    editor.setSoftWrapped(false);
+    buffer = editor.getBuffer();
+    editor.setText("needlework\n".repeat(1500));
+    editor.setCursorBufferPosition([0, 0]);
+    buffer.emitDidStopChangingEvent();
+    const main = (await lumine.packages.activatePackage("search-panel")).mainModule;
+    lumine.config.set("search-panel.liveSearchMinimumCharacters", 3);
+    lumine.config.set("search-panel.scrollToResultOnLiveSearch", false);
+    control = main.provideSearchControl();
+    control.showFind();
+    view = main.findView;
+    model = main.findModel;
+    field = view.findEditor;
+    await control.search("", {
+      useRegex: false,
+      wholeWord: false,
+      caseSensitive: true,
+      inCurrentSelection: false,
+    });
+    await frame();
+    assert.ok(editor.element.clientHeight > 0 && field.element.hasFocus());
+  });
+
+  afterEach(async () => {
+    await lumine.packages.deactivatePackage("search-panel");
+  });
+
+  function draft(pattern) {
+    field.setText(pattern);
+    return view.liveSearch({ typing: true });
+  }
+
+  for (const regex of [false, true]) {
+    it(`keeps 1500 ${regex ? "regex" : "literal"} hits available to commands without mounting them all`, async (t) => {
+      await control.search("", { useRegex: regex });
+      const create = t.mock.method(model, "createMarker");
+      const scan = t.mock.method(buffer, "createSearch");
+      await draft(regex ? "ne(d|e)dle" : "needle");
+      assert.equal(scan.mock.callCount(), 1);
+      assert.equal(model.getResultCount(), 1500);
+      assert.ok(model.markers.length > 0 && create.mock.callCount() < 150);
+      assert.equal(view.refs.resultCounter.textContent, "1500 found");
+      const first = model.markers[0];
+      editor.setScrollTopRow(1210);
+      await frame();
+      await model.refreshViewport();
+      assert.ok(first.isDestroyed());
+      assert.ok(model.markers.some((marker) => marker.getStartBufferPosition().row === 1210));
+      editor.setCursorBufferPosition([1480, 0]);
+      await view.findNext();
+      assert.equal(editor.getSelectedBufferRange().start.row, 1481);
+      assert.equal(editor.getSelectedText(), "needle");
+      assert.equal(model.getCurrentResultIndex(), 1481);
+      await view.findPrevious();
+      assert.equal(editor.getSelectedBufferRange().start.row, 1480);
+      view.replaceEditor.setText(regex ? "<$1>" : "changed");
+      await view.replaceAll();
+      assert.equal(editor.getText(), (regex ? "<e>work\n" : "changedwork\n").repeat(1500));
+      editor.undo();
+      assert.equal(editor.getText(), "needlework\n".repeat(1500));
+    });
+  }
+
+  it("uses the complete live index for Select All, including offscreen matches", async () => {
+    await draft("needle");
+    await view.findAll();
+    const ranges = editor.getSelectedBufferRanges();
+    assert.equal(ranges.length, 1500);
+    assert.equal(ranges.at(-1).end.row, 1499);
+    assert.equal(ranges.at(-1).end.column, 6);
+  });
+
+  for (const row of [0, 1400]) {
+    it(`replaces the manually selected indexed match at row ${row}`, async () => {
+      await draft("needle");
+      editor.setSelectedBufferRange(
+        [
+          [row, 0],
+          [row, 6],
+        ],
+        { reversed: row > 0, autoscroll: false },
+      );
+      assert.equal(model.getCurrentResultIndex(), row);
+      assert.equal(view.refs.resultCounter.textContent, `${row + 1} of 1500`);
+      view.replaceEditor.setText("hand");
+      await view.replaceCurrent();
+      assert.equal(editor.lineTextForBufferRow(row), "handwork");
+      assert.equal(editor.lineTextForBufferRow(row + 1), "needlework");
+    });
+  }
+
+  it("navigates the exact index without launching new worker searches", async (t) => {
+    await control.search("", { useRegex: true });
+    await draft("ne.d");
+    const seek = t.mock.method(model.sessions[0], "findNear");
+    editor.setCursorBufferPosition([0, 0]);
+    await view.findPrevious();
+    assert.equal(model.getCurrentResultIndex(), 1499);
+    await view.findNext();
+    assert.equal(model.getCurrentResultIndex(), 0);
+    assert.equal(seek.mock.callCount(), 0);
+  });
+
+  it("keeps the previous picture through incomplete regex syntax and replaces it atomically", async (t) => {
+    await control.search("", { useRegex: true });
+    await draft("ne.d");
+    const first = model.markers[0];
+    const sizes = [];
+    const layer = model.resultsMarkerLayer;
+    const observe = layer.onDidUpdate(() => sizes.push(layer.getMarkerCount()));
+    t.after(() => observe.dispose());
+    const errors = t.mock.fn();
+    model.onDidError(errors);
+    field.setText("ne.d(");
+    await frame();
+    assert.equal(model.error, null);
+    assert.equal(errors.mock.callCount(), 0);
+    assert.equal(view.refs.resultCounter.textContent, "1500 found");
+    assert.ok(first === model.markers[0] && !first.isDestroyed());
+    const ready = draft("ne.d(le)");
+    assert.ok(first === model.markers[0] && !first.isDestroyed());
+    assert.equal(view.element.ariaBusy, "true");
+    await ready;
+    assert.equal(view.element.ariaBusy, "false");
+    assert.equal(model.markers[0].getBufferRange().end.column, 6);
+    assert.equal(model.getResultCount(), 1500);
+    assert.ok(sizes.length === 1 && sizes[0] > 0);
+    field.setText("ne.d(");
+    await frame();
+    field.getBuffer().emitDidStopChangingEvent();
+    assert.equal(errors.mock.callCount(), 1);
+    assert.ok(view.refs.descriptionLabel.classList.contains("text-error"));
+    assert.equal(layer.getMarkerCount(), 0);
+  });
+
+  it("ignores an obsolete worker reply even before the next draft is scheduled", async (t) => {
+    await control.search("", { useRegex: true });
+    await draft("ne.d");
+    const gate = Promise.withResolvers();
+    const source = buffer.createSearch.bind(buffer);
+    let signal;
+    const create = t.mock.method(buffer, "createSearch", (regex, options) => {
+      signal = options.signal;
+      const session = source(regex, options);
+      session.collect = () => gate.promise;
+      return session;
+    });
+    const pending = draft("ne.dl");
+    create.mock.restore();
+    field.setText("ne.dle");
+    assert.equal(signal.aborted, true);
+    gate.resolve({ count: 0, ranges: [] });
+    await pending;
+    assert.equal(model.getResultCount(), 1500);
+    assert.ok(!view.element.classList.contains("has-no-results"));
+    await conditionPromise(
+      () => model.getFindOptions().findPattern === "ne.dle",
+      "the newer regex",
+    );
+    assert.equal(model.markers[0].getBufferRange().end.column, 6);
+  });
+
+  for (const action of ["hide", "edit", "unload"]) {
+    it(`retires a pending regex on ${action} and discards late failures`, async (t) => {
+      await control.search("", { useRegex: true });
+      await draft("ne.d");
+      const gate = Promise.withResolvers();
+      const source = buffer.createSearch.bind(buffer);
+      let signal;
+      const create = t.mock.method(buffer, "createSearch", (regex, options) => {
+        signal = options.signal;
+        const session = source(regex, options);
+        session.collect = () => gate.promise;
+        return session;
+      });
+      const pending = draft("ne.dle");
+      create.mock.restore();
+      if (action === "hide") control.hideFind();
+      if (action === "edit") editor.setText("needlework\n".repeat(900));
+      if (action === "unload") await lumine.packages.deactivatePackage("search-panel");
+      assert.ok(signal.aborted);
+      gate.reject(new Error("obsolete"));
+      await pending;
+      assert.equal(model.error, null);
+      if (action === "edit") {
+        await conditionPromise(
+          () => model.getFindOptions().findPattern === "ne.dle",
+          "the edited document",
+        );
+        assert.equal(model.getResultCount(), 900);
+      } else if (action === "hide") {
+        assert.equal(view.element.ariaBusy, "false");
+        assert.equal(model.getFindOptions().findPattern, "ne.d");
+      }
+    });
+  }
+
+  it("uses the collected prefix on a large result and seeks beyond it on demand", async (t) => {
+    editor.setText("needlework\n".repeat(30000));
+    editor.setCursorBufferPosition([0, 0]);
+    buffer.emitDidStopChangingEvent();
+    await control.search("", { useRegex: true });
+    await frame();
+    const lookup = t.mock.method(model, "viewportHits");
+    await draft("ne.d");
+    assert.equal(model.getResultCount(), 30000);
+    assert.equal(lookup.mock.callCount(), 0);
+    assert.ok(model.markers.length > 0);
+    editor.setScrollTopRow(24000);
+    await frame();
+    await draft("ne.dle");
+    assert.equal(model.getResultCount(), 30000);
+    assert.ok(model.markers.some((m) => m.getStartBufferPosition().row === 24000));
+    assert.ok(model.markers.every((m) => m.getEndBufferPosition().column === 6));
+  });
+});

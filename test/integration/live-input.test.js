@@ -94,15 +94,21 @@ describe("Live document search", () => {
     assert.equal(scan.mock.callCount(), 1);
   });
 
-  it("waits for a settled regex and lets Enter supersede the delayed draft", async (t) => {
+  it("starts a valid regex before idle and lets Enter supersede the queued draft", async (t) => {
     await control.search("", { useRegex: true });
     const scan = t.mock.method(editor.getBuffer(), "createSearch");
     field.setText("nee(");
     await frame();
     assert.equal(model.error, null);
     field.setText("nee(d)");
+    await frame();
+    assert.equal(scan.mock.callCount(), 1);
+    await conditionPromise(
+      () => model.getResultCount() === 3,
+      "the current regex worker to finish",
+    );
     field.getBuffer().emitDidStopChangingEvent();
-    assert.equal(model.getResultCount(), 3);
+    assert.equal(scan.mock.callCount(), 1);
     field.setText("n.e");
     await view.findNext();
     field.getBuffer().emitDidStopChangingEvent();

@@ -74,6 +74,13 @@ describe("Native buffer regex normalization", () => {
     assert.deepEqual(matchedText(), ["\r\n"]);
   });
 
+  it("normalizes each newline according to its own preceding escape", () => {
+    const options = service.getFindOptions();
+    const regex = options.getFindPatternRegex(false, String.raw`\r\n\r?\n\\r\n[\n]\n`);
+    assert.equal(regex.source, String.raw`\r\n\r?\n\\r(?:\r?\n)[\n](?:\r?\n)`);
+    assert.equal(options.findPattern, "");
+  });
+
   it("keeps a newline quantifier applying to complete CRLF line endings", () => {
     editor.setText("one\r\n\r\nend");
     service.search("\\n+");

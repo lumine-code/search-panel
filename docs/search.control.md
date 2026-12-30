@@ -98,7 +98,9 @@ An explicit window scopes result and visibility listeners to that window. With n
 
 `resultsMarkerLayerForTextEditor` returns the layer for that editor whether or not a search is running; it is simply empty when there are no matches. The markers are live, so read positions when you need them.
 
-`onDidUpdate` fires when counts or presented markers change, including when results are cleared. Large-buffer searches count all matches asynchronously but keep at most 2,000 viewport markers plus the current match. Marker count is therefore not the total result count. Read `getSearchState()` for the total discovered so far and its `complete` flag; `pending` remains true until counting finishes. `search()` resolves when that query finishes or is superseded; errors are shown by the panel and available in the returned state accessor.
+`onDidUpdate` fires when counts or presented markers change, including when results are cleared. Large-buffer searches and dense live searches can decorate just the viewport and a small reserve. They keep at most 2,000 markers plus the current match. Read `getSearchState()` for the total discovered so far and its `complete` flag. The published search stays `pending` until counting finishes. `search()` resolves when that query finishes or is superseded. Errors appear in the panel and in the returned state accessor.
+
+While a user types a document regex, the panel keeps the last published pattern, count and highlights together until the next draft is ready. Incomplete syntax is reported after typing stops or on an explicit search. Regex searches within selections and custom adapter searches still wait for a pause in typing.
 
 `projectSearch()` uses the same editable path field as Find in Project. Omitting `pathsPattern` retains the current field. Pass `""` to search across all project roots. The promise resolves when the search finishes or is superseded.
 

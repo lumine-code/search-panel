@@ -10,8 +10,8 @@ function stats(values) {
   return { median: at(0.5), p95: at(0.95), max: at(1) };
 }
 
-// Each edit changes match width, but every line remains a hit. Count frames
-// without a current counter or highlights separately from missed callbacks.
+// The dot in ne. consumes one character, so the two modes have identical
+// match widths. Each edit changes that width while every line remains a hit.
 it(
   "reports live find through the current counter and highlighted rows",
   { timeout: 60000 },
@@ -32,6 +32,14 @@ it(
     const field = findView.findEditor;
     const { resultCounter } = findView.refs;
     const port = editor.getElement();
+    // Count creations without retaining the retired markers in mock records.
+    let created = 0;
+    const createMarker = findModel.createMarker;
+    findModel.createMarker = function (range) {
+      created++;
+      return createMarker.call(this, range);
+    };
+    t.after(() => delete findModel.createMarker);
     const idle = [];
     let previous = await frame();
     for (let i = 0; i < 16; i++) {
@@ -41,54 +49,100 @@ it(
     }
     const cadence = stats(idle).median;
     assert.ok(port.clientHeight > 0 && field.element.hasFocus());
-    for (const rows of [120, 1500, 30000]) {
+    for (const [rows, useRegex] of [
+      [120, false],
+      [1500, false],
+      [30000, false],
+      [1500, true],
+      [30000, true],
+    ]) {
       await control.search("");
       editor.setText("needlework\n".repeat(rows));
       editor.setCursorBufferPosition([0, 0]);
       editor.getBuffer().emitDidStopChangingEvent();
-      await control.search("nee", { useRegex: false, wholeWord: false, caseSensitive: true });
-      field.setCursorBufferPosition([0, 3]);
+      const seed = useRegex ? "ne." : "nee";
+      await control.search(seed, { useRegex, wholeWord: false, caseSensitive: true });
+      field.setCursorBufferPosition([0, seed.length]);
       await frame();
       await frame();
+      // Measure glyph advances before timing. A stale highlight also has a
+      // positive width and must not count as a successful update.
+      const x = (column) => port.pixelPositionForScreenPosition([0, column]).left;
+      const left = x(0);
+      const widths = Array.from({ length: 7 }, (_, column) => x(column) - left);
+      const region = () => port.querySelector(".find-result .region");
+      const matchesWidth = (width, length) => Math.abs(width - widths[length]) < 1;
+      await globalThis.waitForFrames(
+        () =>
+          resultCounter.textContent === rows + " found" &&
+          matchesWidth(region()?.getBoundingClientRect().width, seed.length),
+        { description: "initial highlight for " + seed },
+      );
+      created = 0;
       let blank = 0,
-        neutral = 0;
+        neutral = 0,
+        falseNegative = 0;
       const intervals = [],
-        costs = [];
+        costs = [],
+        highlights = [],
+        counts = [];
       previous = await frame();
       for (const key of ["d", "l", "e", "", "", ""]) {
         const start = performance.now();
         if (key) field.insertText(key);
         else field.backspace();
         const draft = field.getText();
-        for (;;) {
+        let highlightReady = false,
+          countReady = false;
+        while (!t.signal.aborted) {
           const now = await frame();
           intervals.push(now - previous);
           previous = now;
-          const painted = port.querySelector(".find-result .region");
-          if (!painted) blank++;
+          const painted = region();
+          const width = Number.parseFloat(painted?.style.width);
+          if (!(width > 0)) blank++;
           if (!resultCounter.textContent) neutral++;
-          if (
-            findModel.getFindOptions().findPattern === draft &&
-            resultCounter.textContent === rows + " found" &&
+          if (findView.element.classList.contains("has-no-results")) falseNegative++;
+          if (findModel.getFindOptions().findPattern !== draft) continue;
+          const counted =
+            !findModel.pending &&
+            findModel.getResultCount() === rows &&
+            resultCounter.textContent === rows + " found";
+          if (counted && !countReady) {
+            counts.push(performance.now() - start);
+            countReady = true;
+          }
+          const highlighted =
+            matchesWidth(width, draft.length) &&
             findModel.markers[0]?.getBufferRange().end.column === draft.length &&
-            painted?.getBoundingClientRect().width > 0
-          )
-            break;
-          assert.ok(performance.now() - start < 3000, "Live results for " + draft);
+            matchesWidth(painted.getBoundingClientRect().width, draft.length);
+          if (highlighted && !highlightReady) {
+            highlights.push(performance.now() - start);
+            highlightReady = true;
+          }
+          if (counted && highlighted) break;
         }
+        t.signal.throwIfAborted();
         costs.push(performance.now() - start);
       }
+      assert.equal(field.getText(), seed);
+      assert.ok(field.element.hasFocus());
       console.log(
         "SEARCH_LIVE=" +
           JSON.stringify({
             rows,
+            useRegex,
             cadence,
             focus: document.hasFocus(),
             viewport: [port.clientWidth, port.clientHeight],
             inputMs: stats(costs),
+            highlightMs: stats(highlights),
+            countMs: stats(counts),
             frameMs: stats(intervals),
+            created,
             blank,
             neutral,
+            falseNegative,
             missed: intervals.reduce((n, gap) => n + Math.max(0, Math.round(gap / cadence) - 1), 0),
           }),
       );
