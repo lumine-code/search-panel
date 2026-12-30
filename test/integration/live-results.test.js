@@ -43,6 +43,61 @@ describe("Live result publication", () => {
     return view.liveSearch({ typing: true });
   }
 
+  for (const useRegex of [false, true]) {
+    it(`reuses a complete ${useRegex ? "regex" : "literal"} result only for the same text and flags`, async (t) => {
+      await control.search("", { useRegex });
+      const short = useRegex ? "ne.d" : "need";
+      const long = short + "le";
+      await draft(short);
+      const first = model.getOverviewRanges();
+      const originalSession = model.sessions[0];
+      await draft(long);
+      assert.equal(originalSession.signal.aborted, true);
+      editor.setScrollTopRow(1210);
+      await frame();
+      const scan = t.mock.method(
+        Object.getPrototypeOf(originalSession),
+        useRegex ? "collect" : "scan",
+      );
+      await draft(short);
+      assert.equal(scan.mock.callCount(), 0);
+      scan.mock.restore();
+      assert.ok(model.getOverviewRanges() === first, "reused complete ranges");
+      assert.ok(model.sessions[0] !== originalSession, "new cancellation owner");
+      assert.ok(model.markers.some((m) => m.getStartBufferPosition().row === 1210));
+      assert.ok(model.markers.every((m) => m.getEndBufferPosition().column === 4));
+      await control.search(long, { caseSensitive: false });
+      await draft(short);
+      assert.ok(model.getOverviewRanges() !== first, "changed flags");
+      await draft(long);
+      buffer.delete([
+        [0, 0],
+        [1, 0],
+      ]);
+      await draft(short);
+      assert.equal(model.getResultCount(), 1499);
+      await view.findNext();
+      assert.equal(editor.getSelectedText(), "need");
+    });
+  }
+
+  it("evicts old drafts and never reuses a full-document result inside a selection", async () => {
+    await draft("nee");
+    const first = model.getOverviewRanges();
+    for (const pattern of ["need", "needl", "needle", "needlew"]) await draft(pattern);
+    await draft("nee");
+    assert.ok(model.getOverviewRanges() !== first, "the oldest query should be gone");
+    editor.setSelectedBufferRange([
+      [0, 0],
+      [2, 0],
+    ]);
+    await control.search("needle", { inCurrentSelection: true });
+    await draft("nee");
+    assert.equal(model.getResultCount(), 2);
+    await control.search("");
+    assert.equal(model.recentRanges.size, 0);
+  });
+
   it("bounds the visible seed query as well as the first typed extension", async (t) => {
     const create = t.mock.method(model, "createMarker");
     await control.search("nee");
@@ -238,5 +293,48 @@ describe("Live result publication", () => {
     assert.equal(model.getResultCount(), 30000);
     assert.ok(model.markers.some((m) => m.getStartBufferPosition().row === 24000));
     assert.ok(model.markers.every((m) => m.getEndBufferPosition().column === 6));
+    const session = model.sessions[0];
+    const seek = t.mock.method(Object.getPrototypeOf(session), "findNear");
+    const replay = t.mock.method(Object.getPrototypeOf(session), "matches");
+    editor.setScrollTopRow(26000);
+    await frame();
+    await model.refreshViewport();
+    assert.equal(seek.mock.callCount(), 0);
+    assert.ok(replay.mock.calls.at(-1).arguments[0] > 24000 * 11);
+    assert.ok(model.markers.some((m) => m.getStartBufferPosition().row === 26000));
+    replay.mock.resetCalls();
+    editor.setScrollTopRow(300);
+    await frame();
+    await model.refreshViewport();
+    assert.equal(replay.mock.callCount(), 0);
+    assert.equal(model.getResultCount(), 30000);
+    assert.ok(model.markers.some((m) => m.getStartBufferPosition().row === 300));
+  });
+
+  it("replays multiline matches at a checkpoint including the closed top edge", async () => {
+    editor.setText("abc\ndef\n".repeat(3600));
+    buffer.emitDidStopChangingEvent();
+    await control.search("", { useRegex: true });
+    await draft("a.c\\ndef");
+    const signal = new AbortController().signal;
+    const start = 3072 * 8;
+    const inside = await model.viewportHits(start + 4, start + 8, signal);
+    assert.deepEqual(
+      [...inside],
+      [
+        [start, start + 7],
+        [start + 8, start + 15],
+      ],
+    );
+    const edge = await model.viewportHits(start + 7, start + 7, signal);
+    assert.deepEqual([...edge], [[start, start + 7]]);
+    const gap = await model.viewportHits(start - 1, start, signal);
+    assert.deepEqual(
+      [...gap],
+      [
+        [start - 8, start - 1],
+        [start, start + 7],
+      ],
+    );
   });
 });

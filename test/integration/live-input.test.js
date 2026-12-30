@@ -29,7 +29,7 @@ describe("Live document search", () => {
     await lumine.packages.deactivatePackage("search-panel");
   });
 
-  it("uses only the last draft in a frame and does not repeat it on idle", async (t) => {
+  it("collapses synchronous edits and does not repeat the search on idle", async (t) => {
     const scan = t.mock.method(editor.getBuffer(), "createSearch");
     field.insertText("nee");
     field.insertText("dl");
@@ -51,6 +51,22 @@ describe("Live document search", () => {
     assert.equal(editor.getSelectedText(), "n");
     assert.equal(model.getResultCount(), 3);
     assert.equal(scan.mock.callCount(), 2);
+  });
+
+  it("prepares the first edit before paint and coalesces later edits until the frame", async (t) => {
+    const scan = t.mock.method(editor.getBuffer(), "createSearch");
+    field.setText("nee");
+    await Promise.resolve();
+    assert.equal(model.getFindOptions().findPattern, "nee");
+    field.setText("need");
+    await Promise.resolve();
+    field.setText("needle");
+    await Promise.resolve();
+    assert.equal(scan.mock.callCount(), 1);
+    await frame();
+    assert.equal(scan.mock.callCount(), 2);
+    assert.equal(model.getFindOptions().findPattern, "needle");
+    assert.equal(model.markers[0].getBufferRange().end.column, 6);
   });
 
   it("keeps the same live hit without a flash, wrap icon or intermediate history", async (t) => {

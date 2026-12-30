@@ -49,17 +49,20 @@ it(
     }
     const cadence = stats(idle).median;
     assert.ok(port.clientHeight > 0 && field.element.hasFocus());
-    for (const [rows, useRegex] of [
+    for (const [rows, useRegex, top = 0] of [
       [120, false],
       [1500, false],
       [30000, false],
       [1500, true],
       [30000, true],
+      [30000, true, 24000],
     ]) {
       await control.search("");
       editor.setText("needlework\n".repeat(rows));
       editor.setCursorBufferPosition([0, 0]);
       editor.getBuffer().emitDidStopChangingEvent();
+      editor.setScrollTopRow(top);
+      await frame();
       const seed = useRegex ? "ne." : "nee";
       await control.search(seed, { useRegex, wholeWord: false, caseSensitive: true });
       field.setCursorBufferPosition([0, seed.length]);
@@ -67,7 +70,7 @@ it(
       await frame();
       // Measure glyph advances before timing. A stale highlight also has a
       // positive width and must not count as a successful update.
-      const x = (column) => port.pixelPositionForScreenPosition([0, column]).left;
+      const x = (column) => port.pixelPositionForScreenPosition([top, column]).left;
       const left = x(0);
       const widths = Array.from({ length: 7 }, (_, column) => x(column) - left);
       const region = () => port.querySelector(".find-result .region");
@@ -78,6 +81,8 @@ it(
           matchesWidth(region()?.getBoundingClientRect().width, seed.length),
         { description: "initial highlight for " + seed },
       );
+      const [first, last] = editor.getVisibleRowRange();
+      assert.ok(first <= top && top <= last, "the requested row is visible");
       created = 0;
       let blank = 0,
         neutral = 0,
@@ -132,10 +137,13 @@ it(
           JSON.stringify({
             rows,
             useRegex,
+            top,
             cadence,
             focus: document.hasFocus(),
             viewport: [port.clientWidth, port.clientHeight],
             inputMs: stats(costs),
+            extendMs: stats(costs.slice(0, 3)),
+            backspaceMs: stats(costs.slice(3)),
             highlightMs: stats(highlights),
             countMs: stats(counts),
             frameMs: stats(intervals),
