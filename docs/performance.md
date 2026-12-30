@@ -9,6 +9,7 @@ $env:LUMINE_RESOURCE_PATH = (Get-Location).Path
 node script/test-renderer.js ../search-panel/benchmark/live.test.js
 node script/test-renderer.js ../search-panel/benchmark/preview.test.js
 node script/test-renderer.js ../search-panel/benchmark/project.test.js
+node script/test-renderer.js ../search-panel/benchmark/scale.test.js
 node script/test-renderer.js ../search-panel/benchmark/scroll.test.js
 ```
 
@@ -20,5 +21,9 @@ node script/test-renderer.js ../search-panel/benchmark/scroll.test.js
 | `SEARCH_SCROLL`  | Scroll through varying match densities and reverse direction.                                                 | Compare layout time, inserted nodes, frame gaps and width after the full decorations return.                                                                  |
 
 The live benchmark starts with an explicit search. Each of the next six edits changes the expected width on every row. The previous highlight may stay visible while a regex runs, so the timer waits for the new width and the current query's complete count. Compare the three new prefixes (`extendMs`) separately from the return to earlier queries (`backspaceMs`). The 30,000-line regex case runs at the top and again at row 24,000, beyond the initial result preview. Compare gaps against the idle cadence in that run. Frame intervals measure renderer callbacks. They do not measure display presentation.
+
+`SEARCH_SWITCH` measures twelve tab changes or scroll steps including a reversal. It repeats with the panel visible and hidden, an empty query and two match densities. Compare search sessions, created markers and transitions still waiting for the correct viewport or complete count after one frame. Hidden Find has no visible highlight requirement.
+
+`SEARCH_SCALE` builds synthetic project results in batches of 50 files with 100 matches per file. At 100,000 and 500,000 matches it refreshes an offscreen file, then jumps between the first and last results. Compare the synchronous projection read, complete layout, callback gaps, offset array replacements and mounted rows. This isolates the view from filesystem traversal.
 
 Use the same Core revision, package dependencies and viewport for paired runs. The optional uniform preview requires a Core build that exposes `previewUniformReplacement` on scan results. With older builds the package expands each match separately. Keep timing thresholds out of the functional suite.

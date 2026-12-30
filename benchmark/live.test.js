@@ -10,6 +10,118 @@ function stats(values) {
   return { median: at(0.5), p95: at(0.95), max: at(1) };
 }
 
+it(
+  "reports tab returns and scroll reversals with Find visible and hidden",
+  { timeout: 60000 },
+  async (t) => {
+    const workspace = lumine.workspace.getElement();
+    workspace.style.cssText = "position:fixed;left:0;top:0;width:960px;height:640px";
+    globalThis.attachToDOM(workspace);
+    const first = await lumine.workspace.open();
+    const pane = lumine.workspace.getActivePane();
+    const second = lumine.workspace.buildTextEditor();
+    pane.addItem(second);
+    const editors = [first, second];
+    for (const editor of editors) {
+      editor.setSoftWrapped(false);
+      editor.setText("needlework\n".repeat(3000));
+      editor.setCursorBufferPosition([0, 0]);
+      editor.getBuffer().emitDidStopChangingEvent();
+    }
+    const pkg = await lumine.packages.activatePackage("search-panel");
+    assert.equal(fs.realpathSync(pkg.path), fs.realpathSync(path.resolve(__dirname, "..")));
+    t.after(() => lumine.packages.deactivatePackage("search-panel"));
+    lumine.config.set("search-panel.cleanOnHide", false);
+    lumine.config.set("search-panel.scrollToResultOnLiveSearch", false);
+    const control = pkg.mainModule.provideSearchControl();
+    control.showFind();
+    const model = pkg.mainModule.findModel;
+    const create = model.createMarker;
+    let created = 0,
+      scans = 0;
+    model.createMarker = function (range) {
+      created++;
+      return create.call(this, range);
+    };
+    t.after(() => delete model.createMarker);
+    for (const editor of editors) {
+      const buffer = editor.getBuffer();
+      const search = buffer.createSearch;
+      buffer.createSearch = function (...args) {
+        scans++;
+        return search.apply(this, args);
+      };
+      t.after(() => delete buffer.createSearch);
+    }
+    await frame();
+    for (const rows of [0, 1500, 3000]) {
+      await control.search("");
+      for (const editor of editors) {
+        editor.setText("needlework\n".repeat(rows || 1500));
+        editor.getBuffer().emitDidStopChangingEvent();
+      }
+      for (const visible of [true, false]) {
+        if (visible) control.showFind();
+        else control.hideFind();
+        await control.search(rows ? "needle" : "", {
+          useRegex: false,
+          caseSensitive: true,
+          wholeWord: false,
+          inCurrentSelection: false,
+        });
+        await frame();
+        await frame();
+        for (const action of ["tabs", "scroll"]) {
+          const times = [],
+            gaps = [];
+          let incomplete = 0;
+          created = scans = 0;
+          let prev = await frame();
+          for (const [i, row] of [15, 40, 65, 90, 120, 150, 120, 90, 65, 40, 15, 0].entries()) {
+            const editor = action === "tabs" ? editors[1 - (i % 2)] : first;
+            const start = performance.now();
+            if (action === "tabs") pane.activateItem(editor);
+            else editor.setScrollTopRow(row);
+            for (let attempt = 0; ; attempt++) {
+              const stamp = await frame();
+              gaps.push(stamp - prev);
+              prev = stamp;
+              const [top, bottom] = editor.getVisibleRowRange();
+              const correct =
+                model.getEditor() === editor &&
+                editor.getElement().clientHeight > 0 &&
+                (action === "tabs" || (top <= row && bottom >= row)) &&
+                !model.pending &&
+                model.getResultCount() === rows &&
+                (!rows ||
+                  !visible ||
+                  (model.markers.some((m) => m.getStartBufferPosition().row === top) &&
+                    editor.getElement().querySelector(".find-result .region")));
+              if (correct) break;
+              if (attempt === 0) incomplete++;
+              assert.ok(performance.now() - start < 3000, "waiting for " + action + " at " + row);
+            }
+            times.push(performance.now() - start);
+          }
+          console.log(
+            "SEARCH_SWITCH=" +
+              JSON.stringify({
+                rows,
+                visible,
+                action,
+                scans,
+                created,
+                incomplete,
+                readyMs: stats(times),
+                frameMs: stats(gaps),
+              }),
+          );
+        }
+      }
+    }
+  },
+);
+
 // The dot in ne. consumes one character, so the two modes have identical
 // match widths. Each edit changes that width while every line remains a hit.
 it(
