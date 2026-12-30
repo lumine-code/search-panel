@@ -83,6 +83,58 @@ describe("Batched project result changes", () => {
     assert.equal(view.resultRowGroups.length, 60);
   });
 
+  it("patches same-line revisions without rebuilding the other files or their offsets", async (t) => {
+    for (let i = 0; i < 200; i++) publish(i + ".txt", 20);
+    await etch.update(view);
+    await view.selectRow(1);
+    const offsets = list.itemOffsets;
+    const rows = view.resultRows;
+    const rebuild = t.mock.method(view, "rebuildDisplayedRows");
+    const first = list.element.querySelector(".match-row.selected");
+    assert.ok(first);
+    publish("199.txt", 20, "offscreen");
+    await etch.update(view);
+    assert.ok(first.isConnected, "an unrelated file keeps its mounted rows");
+    for (let i = 0; i < 10; i++) publish("0.txt", 20, "version-" + i);
+    assert.equal(view.selectedRow().data.matches[0].lineText, "hit 0 in version-9");
+    await etch.update(view);
+    assert.ok(list.element.querySelector(".match-row.selected").textContent.includes("version-9"));
+    assert.ok(rows === view.resultRows, "unchanged row coordinates keep their array");
+    assert.ok(offsets === list.itemOffsets, "offsets are shared by all revisions");
+    assert.equal(rebuild.mock.callCount(), 0);
+    await view.moveToBottom();
+    assert.ok(list.element.querySelector(".match-row.selected").textContent.includes("offscreen"));
+    publish("0.txt", 20, "next");
+    publish("1.txt", 21, "longer");
+    await etch.update(view);
+    assert.equal(rebuild.mock.callCount(), 1);
+    assert.equal(view.selectedRow().group.data.filePath, "199.txt");
+    assert.equal(view.selectedRow().data.lineNumber, 19);
+    assert.equal(view.resultRows[1].data.matches[0].lineText, "hit 0 in next");
+  });
+
+  it("keeps the previous line as anchor if an equal-sized result shifts", async () => {
+    publish("a.js", 100);
+    await etch.update(view);
+    await view.selectRow(41);
+    view.setScrollTop(list.itemOffsets[40] + 2);
+    const filePath = "a.js";
+    const matches = Array.from({ length: 100 }, (_, i) => ({
+      lineText: "shifted " + i,
+      matchText: "shi",
+      range: [
+        [i + 2, 0],
+        [i + 2, 3],
+      ],
+      trailingContextLines: ["after"],
+    }));
+    model.setResult(filePath, ResultsModel.Result.create({ filePath, matches }));
+    await etch.update(view);
+    assert.equal(view.selectedRow().data.lineNumber, 40);
+    assert.equal(view.getScrollTop(), list.itemOffsets[38] + 2);
+    assert.ok(list.element.querySelector(".match-row.selected").textContent.includes("shifted 38"));
+  });
+
   it("sorts only surviving groups when a file leaves and returns before paint", async (t) => {
     for (const file of ["first", "second", "third"]) publish(file);
     await etch.update(view);
