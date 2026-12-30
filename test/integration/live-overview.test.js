@@ -34,8 +34,10 @@ describe("Live search overview rows", () => {
     assert.ok(markerCount > 0 && markerCount < count, "Only the viewport should be decorated");
     const layer = control.resultsMarkerLayerForTextEditor(editor);
     const read = t.mock.method(layer, "getMarkers");
+    const project = t.mock.method(editor, "screenPositionForBufferPosition");
     const all = provider.getItems({ editor });
     assert.equal(read.mock.callCount(), 0);
+    assert.equal(project.mock.callCount(), 1);
     assert.equal(all.length, count);
     assert.deepEqual(all[0], { row: 0, end: 0 });
     assert.deepEqual(all.at(-1), { row: 1499, end: 1499 });

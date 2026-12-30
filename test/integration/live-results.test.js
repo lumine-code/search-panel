@@ -43,6 +43,19 @@ describe("Live result publication", () => {
     return view.liveSearch({ typing: true });
   }
 
+  it("bounds the visible seed query as well as the first typed extension", async (t) => {
+    const create = t.mock.method(model, "createMarker");
+    await control.search("nee");
+    assert.equal(model.getResultCount(), 1500);
+    assert.ok(model.markers.length > 0 && create.mock.callCount() < 150);
+    const initial = model.markers[0];
+    await draft("need");
+    assert.ok(initial.isDestroyed());
+    assert.equal(model.markers[0].getBufferRange().end.column, 4);
+    assert.equal(model.getResultCount(), 1500);
+    assert.ok(create.mock.callCount() < 300);
+  });
+
   for (const regex of [false, true]) {
     it(`keeps 1500 ${regex ? "regex" : "literal"} hits available to commands without mounting them all`, async (t) => {
       await control.search("", { useRegex: regex });
