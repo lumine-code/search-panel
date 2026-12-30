@@ -91,17 +91,50 @@ describe("search-panel integration", () => {
       assertNeutral();
     });
 
-    it("ignores an earlier scan finishing before the new live search starts", async () => {
+    it("ignores an earlier scan finishing before the new live search starts", async (t) => {
       editor.setText("one\n" + "background\n".repeat(14000));
       const previous = view.search("one");
       assertNeutral(true);
+      // Hold only the new draft. The previous scan can span several frames
+      // on a busy runner and must not restore its counter in the meantime.
+      const queued = t.mock.method(view, "queueLiveSearch", () => {});
       view.findEditor.setText("missing");
+      assert.equal(queued.mock.callCount(), 1);
+      queued.mock.restore();
       assertNeutral();
       await previous;
+      assert.equal(view.target.getFindOptions().findPattern, "one");
       assertNeutral();
       const current = view.liveSearch();
       assertNeutral(true);
       await current;
+      assert.equal(view.element.ariaBusy, "false");
+      assert.ok(view.element.classList.contains("has-no-results"));
+      assert.equal(counter.textContent, "no results");
+    });
+
+    it("keeps the newer result when an older scan finishes after its replacement", async (t) => {
+      editor.setText("one\n" + "background\n".repeat(14000));
+      const previous = view.search("one");
+      const [session] = mainModule.findModel.sessions;
+      const collect = session.collect.bind(session);
+      const ready = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      t.mock.method(session, "collect", async (options) => {
+        const result = await collect(options);
+        ready.resolve();
+        await release.promise;
+        return result;
+      });
+      try {
+        await ready.promise;
+        view.findEditor.setText("missing");
+        await view.liveSearch();
+        assert.equal(counter.textContent, "no results");
+      } finally {
+        release.resolve();
+        await previous;
+      }
       assert.equal(view.element.ariaBusy, "false");
       assert.ok(view.element.classList.contains("has-no-results"));
       assert.equal(counter.textContent, "no results");
