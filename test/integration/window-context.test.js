@@ -27,7 +27,7 @@ describe("document find panels in editor windows", () => {
   }
 
   for (const detached of [false, true]) {
-    it(`searches each activated editor once in the ${detached ? "detached" : "main"} window`, async (t) => {
+    it(`scans each dense document revision once in the ${detached ? "detached" : "main"} window`, async (t) => {
       const workspace = lumine.workspace;
       const owner = detached
         ? await workspace.openEditorWindow({ show: false })
@@ -46,12 +46,17 @@ describe("document find panels in editor windows", () => {
         if (!visible) control.hideFind(owner);
         pane.activateItem(second, { activatePane: true });
         assert.equal(control.getSearchState(owner).count, 1500);
-        assert.equal(scan.mock.callCount(), 1);
+        assert.equal(scan.mock.callCount(), 1, "an unchanged return reuses the first scan");
         pane.activateItem(first);
         assert.equal(control.getSearchState(owner).count, 1);
         assert.equal(control.resultsMarkerLayerForTextEditor(second).getMarkerCount(), 0);
-        scan.mock.resetCalls();
       }
+      second.getBuffer().insert([0, 0], "hit ");
+      pane.activateItem(second, { activatePane: true });
+      assert.equal(control.getSearchState(owner).count, 1501);
+      assert.equal(scan.mock.callCount(), 2, "an edit while hidden invalidates the first scan");
+      pane.activateItem(first);
+      assert.equal(control.resultsMarkerLayerForTextEditor(second).getMarkerCount(), 0);
     });
   }
 
