@@ -7,6 +7,73 @@ const { ResultRowGroup } = require("../../lib/result-row");
 
 describe("project search results", () => {
   describe("Result.create", () => {
+    it("indexes ordinary lines without allocating every preview and preserves the provider's source indices", (t) => {
+      const source = {
+        filePath: "many.txt",
+        previewReplacement: (index, text) => text + index,
+        matches: Array.from({ length: 4000 }, (_, i) => {
+          const row = Math.floor(i / 2) * 3;
+          const column = (i % 2) * 4;
+          return {
+            range: [
+              [row, column],
+              [row, column + 3],
+            ],
+            lineText: "hit hit",
+            matchText: "hit",
+            leadingContextLines: ["before"],
+            trailingContextLines: ["after"],
+          };
+        }),
+      };
+      const result = Result.create(source);
+      const read = t.mock.method(result, "fragments");
+      const group = new ResultRowGroup(result, {
+        leadingContextLineCount: 1,
+        trailingContextLineCount: 1,
+      });
+      assert.equal(read.mock.callCount(), 0);
+      assert.equal(result.matchCount, 4000);
+      const tail = group.rows.at(-2);
+      const { matches } = tail.data;
+      assert.equal(read.mock.callCount(), 1);
+      assert.deepEqual(read.mock.calls[0].arguments, [3998, 4000]);
+      assert.ok(matches === tail.data.matches, "reading the same preview keeps its identity");
+      assert.deepEqual(
+        matches.map((m) => m.sourceIndex),
+        [3998, 3999],
+      );
+      assert.equal(group.expandReplacement(matches[1].sourceIndex, "x"), "x3999");
+      assert.equal(matches[1].range.start.column, 4);
+      assert.ok(result.sourceResult === source, "replacement uses the original result");
+      assert.equal(result.matches.length, 4000);
+      assert.deepEqual(result.matches.slice(-2), matches);
+    });
+
+    it("keeps a retired row tied to its source when the file is refreshed", () => {
+      const build = (text) =>
+        Result.create({
+          filePath: "a.txt",
+          matches: [
+            {
+              lineText: text,
+              matchText: text,
+              range: [
+                [0, 0],
+                [0, text.length],
+              ],
+            },
+          ],
+        });
+      const options = { leadingContextLineCount: 0, trailingContextLineCount: 0 };
+      const group = new ResultRowGroup(build("old"), options);
+      const first = group.rows[1];
+      group.setResult(build("new"));
+      group.generateRows(options);
+      assert.equal(first.data.matches[0].lineText, "old");
+      assert.equal(group.rows[1].data.matches[0].lineText, "new");
+    });
+
     it("keeps a multiline match as one occurrence without a phantom final row", () => {
       const result = Result.create({
         filePath: "multi.txt",
