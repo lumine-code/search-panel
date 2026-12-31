@@ -353,6 +353,34 @@ describe("Live result publication", () => {
     assert.ok(model.markers.some((m) => m.getStartBufferPosition().row === 300));
   });
 
+  it("keeps a bounded deep replay through scroll reversal and drops it on the next query", async (t) => {
+    editor.setText("needlework\n".repeat(40000));
+    editor.setCursorBufferPosition([0, 0]);
+    buffer.emitDidStopChangingEvent();
+    await control.search("", { useRegex: true });
+    editor.setScrollTopRow(24000);
+    await frame();
+    await draft("ne.d");
+    const seek = t.mock.method(model, "viewportHits");
+    for (const row of [24020, 24100, 24210, 24100, 24000]) {
+      editor.setScrollTopRow(row);
+      await frame();
+      await model.refreshViewport();
+      assert.ok(model.markers.some((m) => m.getStartBufferPosition().row === row));
+      assert.equal(model.getResultCount(), 40000);
+    }
+    assert.equal(seek.mock.callCount(), 0);
+    await draft("ne.dle");
+    assert.ok(seek.mock.callCount() > 0);
+    assert.ok(model.markers.every((m) => m.getEndBufferPosition().column === 6));
+    seek.mock.resetCalls();
+    editor.setScrollTopRow(28000);
+    await frame();
+    await model.refreshViewport();
+    assert.ok(seek.mock.callCount() > 0);
+    assert.ok(model.markers.some((m) => m.getStartBufferPosition().row === 28000));
+  });
+
   it("replays multiline matches at a checkpoint including the closed top edge", async () => {
     editor.setText("abc\ndef\n".repeat(3600));
     buffer.emitDidStopChangingEvent();
