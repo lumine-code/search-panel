@@ -132,6 +132,27 @@ describe("Live document search", () => {
     assert.equal(editor.getSelectedText(), "nee");
   });
 
+  it("only prepares a worker for a visible regex field and releases unused preparations", async (t) => {
+    const buffer = editor.getBuffer();
+    const dispose = t.mock.fn();
+    const prepare = t.mock.fn(() => ({ dispose }));
+    buffer.prepareSearchWorker = prepare;
+    t.after(() => delete buffer.prepareSearchWorker);
+    await control.search("", { caseSensitive: false });
+    assert.equal(prepare.mock.callCount(), 0);
+    await control.search("", { useRegex: true });
+    assert.equal(prepare.mock.callCount(), 1);
+    control.hideFind();
+    assert.equal(dispose.mock.callCount(), 1);
+    await control.search("", { useRegex: false });
+    await control.search("", { useRegex: true });
+    assert.equal(prepare.mock.callCount(), 1);
+    control.showFind();
+    assert.equal(prepare.mock.callCount(), 2);
+    await control.search("", { useRegex: false });
+    assert.equal(dispose.mock.callCount(), 2);
+  });
+
   it("publishes the new viewport before the count without an empty layer or decreasing progress", async (t) => {
     editor.setText("needle\n".repeat(30000));
     editor.setCursorBufferPosition([0, 0]);

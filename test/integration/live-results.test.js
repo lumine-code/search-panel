@@ -63,7 +63,8 @@ describe("Live result publication", () => {
       assert.equal(scan.mock.callCount(), 0);
       scan.mock.restore();
       assert.ok(model.getOverviewRanges() === first, "reused complete ranges");
-      assert.ok(model.sessions[0] !== originalSession, "new cancellation owner");
+      assert.equal(model.sessions.length, 0);
+      assert.ok(!model.searchController.signal.aborted, "new cancellation owner");
       assert.ok(model.markers.some((m) => m.getStartBufferPosition().row === 1210));
       assert.ok(model.markers.every((m) => m.getEndBufferPosition().column === 4));
       await control.search(long, { caseSensitive: false });
@@ -80,6 +81,35 @@ describe("Live result publication", () => {
       assert.equal(editor.getSelectedText(), "need");
     });
   }
+
+  it("reuses exact ranges on tab returns and rejects a background edit, even after undo", async (t) => {
+    const pane = lumine.workspace.getActivePane();
+    const other = lumine.workspace.buildTextEditor();
+    other.setText("needlework\n".repeat(700));
+    pane.addItem(other);
+    await draft("needle");
+    const scan = t.mock.method(buffer, "createSearch");
+    pane.activateItem(other);
+    assert.equal(model.getResultCount(), 700);
+    pane.activateItem(editor);
+    assert.equal(model.getResultCount(), 1500);
+    assert.equal(scan.mock.callCount(), 0);
+    await frame();
+    editor.setCursorBufferPosition([1000, 0]);
+    await view.findNext();
+    assert.equal(editor.getSelectedBufferRange().start.row, 1001);
+    assert.equal(model.getCurrentResultIndex(), 1001);
+    pane.activateItem(other);
+    editor.insertText("changed");
+    pane.activateItem(editor);
+    assert.equal(model.getResultCount(), 1499);
+    assert.equal(scan.mock.callCount(), 1);
+    pane.activateItem(other);
+    editor.undo();
+    pane.activateItem(editor);
+    assert.equal(model.getResultCount(), 1500);
+    assert.equal(scan.mock.callCount(), 2);
+  });
 
   it("evicts old drafts and never reuses a full-document result inside a selection", async () => {
     await draft("nee");
@@ -308,7 +338,11 @@ describe("Live result publication", () => {
     await frame();
     await model.refreshViewport();
     assert.equal(seek.mock.callCount(), 0);
-    assert.ok(replay.mock.calls.at(-1).arguments[0] > 24000 * 11);
+    if (session.indexedMatches?.(26000 * 11, 26001 * 11, 2)) {
+      assert.equal(replay.mock.callCount(), 0);
+    } else {
+      assert.ok(replay.mock.calls.at(-1).arguments[0] > 24000 * 11);
+    }
     assert.ok(model.markers.some((m) => m.getStartBufferPosition().row === 26000));
     replay.mock.resetCalls();
     editor.setScrollTopRow(300);
