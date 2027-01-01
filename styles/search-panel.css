@@ -430,6 +430,11 @@ lumine-workspace[data-find-visible] lumine-text-editor .current-result {
     position: relative;
     flex: 1;
 
+    /* Use the opaque host color for independent scrolling and subpixel text. */
+    > .results-view-container {
+      background-color: rgb(from var(--pane-item-background-color) r g b / round(down, alpha, 1));
+    }
+
     .list-item {
       padding: 0 0 0 var(--ui-spacing);
     }
